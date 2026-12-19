@@ -1,0 +1,6 @@
+{
+  "name": "RouteReceipt",
+  "description": "Your AI Bill Has a Better Option. LLM cost intelligence and optimization platform for model replacement, smart routing, caching, and batch processing.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
