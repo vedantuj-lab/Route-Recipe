@@ -1413,3 +1413,94 @@ export function getCatalogHealthSummary(): CatalogHealthSummary {
     lastVerifiedDate: CATALOG_VERIFICATION_DATE,
   };
 }
+
+export interface EffectiveModelRates {
+  inputPer1M: number;
+  outputPer1M: number;
+  cachedInputPer1M: number | null;
+  cacheWritePer1M: number | null;
+  cacheStoragePer1MPerHour: number;
+  cacheMinPrefixTokens: number;
+  providerExceptionNote: string | null;
+}
+
+/**
+ * Resolves provider-specific pricing tiers and exceptions deterministically
+ * for a given average prompt length.
+ */
+export function getEffectiveModelRates(
+  model: LlmModelSpec,
+  avgInputTokens: number,
+): EffectiveModelRates {
+  // Anthropic Claude Haiku 5.5: tiered prompt threshold at >100k tokens
+  if (model.id === 'anthropic/claude-haiku-5-5' && avgInputTokens > 100_000) {
+    return {
+      inputPer1M: 0.5,
+      outputPer1M: 2.5,
+      cachedInputPer1M: 0.05,
+      cacheWritePer1M: 0.625,
+      cacheStoragePer1MPerHour: 0,
+      cacheMinPrefixTokens: 512,
+      providerExceptionNote:
+        'Anthropic Claude Haiku 5.5 long-prompt tier (>100K tokens): stepped up from $0.10/$0.50 to $0.50/$2.50 per 1M.',
+    };
+  }
+
+  // Legacy Google Gemini 2.5 Pro: tiered threshold >200k tokens
+  if (model.id === 'google/gemini-2.5-pro' && avgInputTokens > 200_000) {
+    return {
+      inputPer1M: 2.5,
+      outputPer1M: 15.0,
+      cachedInputPer1M: 0.25,
+      cacheWritePer1M: null,
+      cacheStoragePer1MPerHour: 1.0,
+      cacheMinPrefixTokens: 1024,
+      providerExceptionNote:
+        'Google Gemini 2.5 Pro long-prompt tier (>200K tokens): stepped up from $1.25/$10.00 to $2.50/$15.00 per 1M.',
+    };
+  }
+
+  let cacheMinPrefixTokens = 0;
+  let cacheStoragePer1MPerHour = 0;
+  let providerExceptionNote: string | null = null;
+
+  if (model.provider === 'Anthropic') {
+    cacheMinPrefixTokens = 512;
+  } else if (model.provider === 'OpenAI') {
+    cacheMinPrefixTokens = 1024;
+  } else if (model.provider === 'Google' && model.supportsCaching) {
+    cacheMinPrefixTokens = 1024;
+    cacheStoragePer1MPerHour = 1.0;
+    providerExceptionNote =
+      'Google explicit context caching incurs $1.00 / 1M cached tokens / hour storage fee.';
+  } else if (model.provider === 'DeepSeek') {
+    cacheMinPrefixTokens = 64;
+    providerExceptionNote =
+      'DeepSeek V4 billed at Peak UTC ceiling rate; Off-Peak UTC runs at 50% lower pricing.';
+  } else if (model.provider === 'Mistral' && model.supportsCaching) {
+    cacheMinPrefixTokens = 512;
+  }
+
+  if (
+    model.id === 'openai/o1' ||
+    model.id === 'openai/o3-mini' ||
+    model.id === 'google/gemini-3.5-flash'
+  ) {
+    const reasoningNote =
+      'Hidden internal chain-of-thought reasoning tokens are billed at outputPer1M.';
+    providerExceptionNote = providerExceptionNote
+      ? `${providerExceptionNote} ${reasoningNote}`
+      : reasoningNote;
+  }
+
+  return {
+    inputPer1M: model.inputPer1M,
+    outputPer1M: model.outputPer1M,
+    cachedInputPer1M: model.cachedInputPer1M,
+    cacheWritePer1M: model.cacheWritePer1M,
+    cacheStoragePer1MPerHour,
+    cacheMinPrefixTokens,
+    providerExceptionNote,
+  };
+}
+

@@ -1,4 +1,4 @@
-import { ArrowRight, Calculator, ChevronRight } from 'lucide-react';
+import { ArrowRight, Calculator, ChevronDown, ChevronRight, ChevronUp } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import {
   PRESET_PORTFOLIOS,
@@ -6,7 +6,7 @@ import {
   calculateWorkloadOptimization,
 } from '../lib/engine.ts';
 import { formatCompactNumber, formatUsd } from '../lib/format.ts';
-import { MODEL_CATALOG } from '../lib/models.ts';
+import { MODEL_CATALOG, getCatalogHealthSummary } from '../lib/models.ts';
 import type { AnalyzeRequest } from '../lib/schemas.ts';
 
 interface OverviewPageProps {
@@ -24,12 +24,38 @@ const HERO_MODELS = MODEL_CATALOG.filter((m) =>
   ].includes(m.id),
 );
 
+const FAQ_ITEMS = [
+  {
+    q: 'Does RouteReceipt use an AI model to calculate financial savings?',
+    a: 'No. Every dollar cost, percentage reduction, routing split, cache write/storage deduction, and batch discount is calculated deterministically using pure TypeScript arithmetic and published provider rate cards. AI is strictly optional and used only to parse plain-English descriptions (/analyze) or draft implementation rollout briefs on demand.',
+  },
+  {
+    q: 'How does RouteReceipt prevent double-counting savings across levers?',
+    a: 'Each workload runs sequentially through a single pipeline: Model Replacement sets the base target model cost; Mixed-Model Routing re-weights that exact spend across verified tiers; Prompt Caching applies prefix hit/miss/write/storage math to the routed token allocation; and Batch Processing discounts only the eligible non-realtime post-cache remainder.',
+  },
+  {
+    q: 'Are retired, deprecated, or unverified models ever recommended?',
+    a: 'Never. Every candidate recommendation and routing tier is filtered exclusively to models marked verificationStatus === "verified" and availability === "available". Retired or unverified endpoints can still be entered as your current baseline so we can help you migrate off them safely.',
+  },
+  {
+    q: 'Do I have to upload production prompts or customer PII?',
+    a: 'No. RouteReceipt models expenditure purely from aggregate request counts, average input/output token shapes, and architectural toggles (cacheability, latency SLA, batch eligibility). See the Privacy Architecture page for full data-handling details.',
+  },
+  {
+    q: 'What is the 20% Meterline commitment discount shown in the simulator?',
+    a: 'It is an optional illustrative assumption representing enterprise provisioned-throughput or volume commitments. It is explicitly labeled "Hypothetical commitment discount – not a verified provider offer" and is excluded from all default verified savings totals unless you manually enable it in the simulator.',
+  },
+];
+
 export function OverviewPage({ onNavigate, onLoadPresetInAnalyzer }: OverviewPageProps) {
   const [quickModelId, setQuickModelId] = useState('openai/gpt-4o');
   const [monthlyRequests, setMonthlyRequests] = useState(1_200_000);
   const [enableRouting, setEnableRouting] = useState(true);
   const [enableCaching, setEnableCaching] = useState(true);
   const [enableBatch, setEnableBatch] = useState(false);
+  const [openFaqIndex, setOpenFaqIndex] = useState<number | null>(0);
+
+  const catalogHealth = useMemo(() => getCatalogHealthSummary(), []);
 
   const quickCalc = useMemo(() => {
     return calculateWorkloadOptimization(
@@ -101,8 +127,8 @@ export function OverviewPage({ onNavigate, onLoadPresetInAnalyzer }: OverviewPag
   };
 
   return (
-    <div className="space-y-20 pb-20">
-      {/* Hero Section: Proposition + Live Interactive Receipt */}
+    <div className="space-y-20 pb-16">
+      {/* 1. Hero Section: Proposition + Live Interactive Receipt */}
       <section className="pt-10 sm:pt-14">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-stretch">
@@ -110,7 +136,7 @@ export function OverviewPage({ onNavigate, onLoadPresetInAnalyzer }: OverviewPag
             <div className="lg:col-span-6 flex flex-col justify-between py-2">
               <div className="space-y-6">
                 <p className="text-sm font-medium text-blue-700">
-                  LLM Cost Intelligence · Six Providers · Audited Pricing
+                  LLM Cost Intelligence · Six Providers · Audited Pricing ({catalogHealth.lastVerifiedDate})
                 </p>
 
                 <h1
@@ -124,10 +150,9 @@ export function OverviewPage({ onNavigate, onLoadPresetInAnalyzer }: OverviewPag
                 </h1>
 
                 <p className="text-base sm:text-lg text-slate-600 leading-relaxed max-w-xl">
-                  Most production AI stacks run every request through a flagship frontier model at
-                  full list price. RouteReceipt audits your token volume and generates an itemized
-                  optimization plan across model replacement, smart routing, prompt caching, and
-                  batch execution.
+                  Understand your AI spending, discover smarter model alternatives, and identify
+                  opportunities to reduce LLM costs across model replacement, complexity routing,
+                  prefix caching, and async batching.
                 </p>
 
                 <div className="flex flex-wrap items-center gap-4 pt-2">
@@ -161,10 +186,10 @@ export function OverviewPage({ onNavigate, onLoadPresetInAnalyzer }: OverviewPag
                 </div>
                 <div>
                   <div className="font-mono text-xl sm:text-2xl font-semibold text-slate-900 tabular-nums">
-                    5 Levers
+                    {catalogHealth.verifiedAvailableCount} Verified
                   </div>
                   <div className="text-xs sm:text-sm text-slate-500 mt-1">
-                    Replacement, routing, caching, batching, commitments
+                    Active endpoints audited for recommendations
                   </div>
                 </div>
                 <div>
@@ -194,7 +219,6 @@ export function OverviewPage({ onNavigate, onLoadPresetInAnalyzer }: OverviewPag
                     <Calculator className="w-5 h-5 text-slate-400 shrink-0" />
                   </div>
 
-                  {/* Quick Interactive Controls */}
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <div>
                       <label
@@ -242,7 +266,6 @@ export function OverviewPage({ onNavigate, onLoadPresetInAnalyzer }: OverviewPag
                     </div>
                   </div>
 
-                  {/* Optimization Toggles */}
                   <div className="flex flex-wrap gap-2">
                     <button
                       type="button"
@@ -279,7 +302,6 @@ export function OverviewPage({ onNavigate, onLoadPresetInAnalyzer }: OverviewPag
                     </button>
                   </div>
 
-                  {/* Itemized Receipt Breakdown */}
                   <div className="pt-2 space-y-2.5 text-sm border-t border-dashed border-slate-200">
                     <div className="flex items-center justify-between pt-2">
                       <span className="text-slate-600">
@@ -323,7 +345,6 @@ export function OverviewPage({ onNavigate, onLoadPresetInAnalyzer }: OverviewPag
                   </div>
                 </div>
 
-                {/* Receipt Total */}
                 <div className="mt-6 pt-4 border-t border-slate-200 space-y-4">
                   <div className="flex items-baseline justify-between">
                     <div>
@@ -335,7 +356,7 @@ export function OverviewPage({ onNavigate, onLoadPresetInAnalyzer }: OverviewPag
                     <div className="text-right">
                       <div className="text-xs text-slate-500">Annualized Savings</div>
                       <div className="font-mono text-lg font-semibold text-emerald-700 tabular-nums mt-0.5">
-                        {formatUsd(quickCalc.totalMonthlySavings * 12)} ({quickCalc.savingsPercent}
+                        {formatUsd(quickCalc.verifiedAnnualSavings)} ({quickCalc.verifiedSavingsPercent}
                         %)
                       </div>
                     </div>
@@ -355,11 +376,139 @@ export function OverviewPage({ onNavigate, onLoadPresetInAnalyzer }: OverviewPag
         </div>
       </section>
 
-      {/* Section 2: Four Optimization Mechanisms */}
+      {/* 2. Problem Section */}
+      <section className="border-t border-slate-200 bg-white py-16 sm:py-20">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-10">
+          <div className="max-w-2xl">
+            <p className="text-xs font-semibold tracking-wide text-blue-700">The Problem</p>
+            <h2 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 mt-1">
+              Why Production LLM Bills Balloon Quietly
+            </h2>
+            <p className="text-slate-600 mt-2.5 leading-relaxed">
+              Engineering teams typically pick one capable frontier endpoint at launch and leave
+              every classification, RAG, and batch workflow wired to it indefinitely.
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
+            <div className="p-5 border border-slate-200 rounded-xl bg-slate-50/40">
+              <div className="font-display text-base font-semibold text-slate-900">
+                Flagship Over-Provisioning
+              </div>
+              <p className="text-sm text-slate-600 mt-2 leading-relaxed">
+                Paying $2.50–$15.00 per million tokens on routine intent tagging and JSON extraction
+                when verified balanced tiers handle identical schemas at 75–90% lower cost.
+              </p>
+            </div>
+            <div className="p-5 border border-slate-200 rounded-xl bg-slate-50/40">
+              <div className="font-display text-base font-semibold text-slate-900">
+                Single-Model Traffic Routing
+              </div>
+              <p className="text-sm text-slate-600 mt-2 leading-relaxed">
+                Simple FAQs and boilerplate rewrites consume the exact same expensive reasoning quota
+                as rare multi-hop edge prompts because requests are never routed by difficulty.
+              </p>
+            </div>
+            <div className="p-5 border border-slate-200 rounded-xl bg-slate-50/40">
+              <div className="font-display text-base font-semibold text-slate-900">
+                Uncached Static Prefixes
+              </div>
+              <p className="text-sm text-slate-600 mt-2 leading-relaxed">
+                Re-sending identical system prompts, tool schemas, and policy docs at full list
+                price misses 50–95% cached input discounts across modern provider APIs.
+              </p>
+            </div>
+            <div className="p-5 border border-slate-200 rounded-xl bg-slate-50/40">
+              <div className="font-display text-base font-semibold text-slate-900">
+                Sync Billing for Batch Jobs
+              </div>
+              <p className="text-sm text-slate-600 mt-2 leading-relaxed">
+                Running nightly CRM enrichment, digests, and eval sets over synchronous endpoints
+                leaves verifiable 50% asynchronous Batch API reductions untouched.
+              </p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* 3. How It Works */}
+      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-10">
+        <div className="max-w-2xl">
+          <p className="text-xs font-semibold tracking-wide text-blue-700">How It Works</p>
+          <h2 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 mt-1">
+            Three Deterministic Steps From Token Counts to Action Plan
+          </h2>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+          <div className="bg-white border border-slate-200 rounded-xl p-6 flex flex-col justify-between space-y-5">
+            <div>
+              <div className="font-mono text-xs font-semibold text-blue-700">Step 01</div>
+              <h3 className="font-display text-lg font-semibold text-slate-900 mt-1.5">
+                Describe or Configure Workloads
+              </h3>
+              <p className="text-sm text-slate-600 mt-2 leading-relaxed">
+                Enter up to 12 endpoints manually or paste plain-English architecture notes for
+                structured AI extraction with explicit gap detection.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => onNavigate('/analyze')}
+              className="text-sm font-semibold text-blue-700 hover:text-blue-800 text-left cursor-pointer"
+            >
+              Open Cost Analyzer →
+            </button>
+          </div>
+
+          <div className="bg-white border border-slate-200 rounded-xl p-6 flex flex-col justify-between space-y-5">
+            <div>
+              <div className="font-mono text-xs font-semibold text-blue-700">Step 02</div>
+              <h3 className="font-display text-lg font-semibold text-slate-900 mt-1.5">
+                Review & Confirm Specifications
+              </h3>
+              <p className="text-sm text-slate-600 mt-2 leading-relaxed">
+                Audit every provider ID, token ratio, latency SLA, and Zod validation rule before
+                running financial attribution.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => onNavigate('/review')}
+              className="text-sm font-semibold text-blue-700 hover:text-blue-800 text-left cursor-pointer"
+            >
+              Open Review Queue →
+            </button>
+          </div>
+
+          <div className="bg-white border border-slate-200 rounded-xl p-6 flex flex-col justify-between space-y-5">
+            <div>
+              <div className="font-mono text-xs font-semibold text-blue-700">Step 03</div>
+              <h3 className="font-display text-lg font-semibold text-slate-900 mt-1.5">
+                Simulate Levers & Share Receipts
+              </h3>
+              <p className="text-sm text-slate-600 mt-2 leading-relaxed">
+                Inspect waterfall attribution, Conservative/Balanced/Aggressive scenarios, provider
+                expenditure charts, and 3-tier verified model recommendations.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => onNavigate('/results')}
+              className="text-sm font-semibold text-blue-700 hover:text-blue-800 text-left cursor-pointer"
+            >
+              View Results Dashboard →
+            </button>
+          </div>
+        </div>
+      </section>
+
+      {/* 4. Product Features */}
       <section className="border-t border-slate-200 bg-white py-16 sm:py-20">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="max-w-2xl mb-12">
-            <h2 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-slate-900">
+            <p className="text-xs font-semibold tracking-wide text-blue-700">Product Features</p>
+            <h2 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 mt-1">
               How RouteReceipt Cuts Spend Without Cutting Output Quality
             </h2>
             <p className="text-slate-600 mt-3 leading-relaxed">
@@ -374,9 +523,9 @@ export function OverviewPage({ onNavigate, onLoadPresetInAnalyzer }: OverviewPag
                 01. Right-Sized Model Replacement
               </div>
               <p className="text-sm text-slate-600 mt-2 leading-relaxed">
-                Identify endpoints using frontier flagship models for structured JSON extraction,
-                classification, or summarization where balanced models deliver identical schema
-                reliability at 70–90% lower per-token rates.
+                Evaluate verified active models across six providers with 3-tier recommendations
+                (Best Quality, Best Balance, Lowest Suitable Cost) honoring context, reasoning,
+                coding, and latency constraints.
               </p>
             </div>
 
@@ -385,9 +534,8 @@ export function OverviewPage({ onNavigate, onLoadPresetInAnalyzer }: OverviewPag
                 02. Three-Tier Complexity Routing
               </div>
               <p className="text-sm text-slate-600 mt-2 leading-relaxed">
-                Split traffic dynamically by prompt complexity: route routine requests to economy
-                models, standard RAG synthesis to balanced tiers, and reserve flagship reasoning
-                strictly for ambiguous or multi-step prompts.
+                Allocate traffic dynamically totaling 100% across simple, balanced, and primary
+                flagship tiers with verified fallback endpoints and live percentage tuning.
               </p>
             </div>
 
@@ -396,27 +544,70 @@ export function OverviewPage({ onNavigate, onLoadPresetInAnalyzer }: OverviewPag
                 03. System & Context Prefix Caching
               </div>
               <p className="text-sm text-slate-600 mt-2 leading-relaxed">
-                Quantify the exact dollar impact of placing static system instructions, tool
-                schemas, and shared knowledge bases at the prompt prefix to capture 50–90% cached
-                input token discounts.
+                Account for hits, cold misses, Anthropic 5m write premiums, Google context storage
+                fees, provider minimum prefix gates, and automatic break-even protection.
               </p>
             </div>
 
             <div className="p-6 border border-slate-200 rounded-xl bg-slate-50/50">
               <div className="font-display text-base font-semibold text-slate-900">
-                04. Asynchronous Batch & Commitment Layering
+                04. Asynchronous Batch & Side-by-Side Comparison
               </div>
               <p className="text-sm text-slate-600 mt-2 leading-relaxed">
-                Separate latency-insensitive jobs—nightly CRM digests, eval suites, and bulk
-                enrichment—onto 50% discounted 24-hour Batch APIs, then model provisioned
-                throughput commitments on steady-state baseline volume.
+                Offload eligible non-realtime traffic to verified 50% Batch APIs and compare up to
+                three models side by side across token rates, context limits, and evidence rigor.
               </p>
             </div>
           </div>
         </div>
       </section>
 
-      {/* Section 3: Audited Scenario Benchmarks (Directly Computed via Engine) */}
+      {/* 5. Transparency & Privacy Sections */}
+      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          <div className="bg-white border border-slate-200 rounded-xl p-6 sm:p-8 space-y-4">
+            <p className="text-xs font-semibold tracking-wide text-blue-700">Transparency</p>
+            <h2 className="font-display text-xl font-bold text-slate-900">
+              Verifiable Math & Explicit Pricing Provenance
+            </h2>
+            <p className="text-sm text-slate-600 leading-relaxed">
+              Every receipt exposes an auditable per-workload stage ledger verifying zero
+              double-counting, direct links to official provider pricing docs, and provider tier
+              step-up exceptions (such as long-prompt thresholds over 100K/200K tokens). Unverified
+              and retired models are clearly flagged and never silently recommended.
+            </p>
+            <button
+              type="button"
+              onClick={() => onNavigate('/models')}
+              className="text-sm font-semibold text-blue-700 hover:text-blue-800 cursor-pointer"
+            >
+              Inspect Pricing Provenance →
+            </button>
+          </div>
+
+          <div className="bg-white border border-slate-200 rounded-xl p-6 sm:p-8 space-y-4">
+            <p className="text-xs font-semibold tracking-wide text-blue-700">Privacy Architecture</p>
+            <h2 className="font-display text-xl font-bold text-slate-900">
+              Aggregate Token Shapes Only — Zero Raw Prompts
+            </h2>
+            <p className="text-sm text-slate-600 leading-relaxed">
+              Financial modeling operates solely on monthly request counts and average token
+              estimates. Optional AI architecture briefs transmit summary metadata through server-side
+              credentials with stateless retention controls, and every saved receipt supports
+              one-click privacy toggling, CSV/JSON export, and deletion.
+            </p>
+            <button
+              type="button"
+              onClick={() => onNavigate('/privacy')}
+              className="text-sm font-semibold text-blue-700 hover:text-blue-800 cursor-pointer"
+            >
+              Read Privacy Architecture →
+            </button>
+          </div>
+        </div>
+      </section>
+
+      {/* 6. Audited Reference Portfolios */}
       <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-10">
           <div>
@@ -460,9 +651,9 @@ export function OverviewPage({ onNavigate, onLoadPresetInAnalyzer }: OverviewPag
                     </div>
                   </div>
                   <div>
-                    <div className="text-xs text-slate-500">Optimized Spend</div>
+                    <div className="text-xs text-slate-500">Verified Optimized</div>
                     <div className="font-mono text-base font-semibold text-emerald-700 tabular-nums mt-0.5">
-                      {formatUsd(report.optimizedMonthly)}/mo
+                      {formatUsd(report.verifiedOptimizedMonthly)}/mo
                     </div>
                   </div>
                 </div>
@@ -470,7 +661,7 @@ export function OverviewPage({ onNavigate, onLoadPresetInAnalyzer }: OverviewPag
 
               <div className="mt-6 pt-4 border-t border-slate-100 flex items-center justify-between">
                 <span className="font-mono text-sm font-semibold text-emerald-700 tabular-nums">
-                  -{report.savingsPercent}% ({formatUsd(report.totalAnnualSavings)}/yr)
+                  -{report.verifiedSavingsPercent}% ({formatUsd(report.verifiedAnnualSavings)}/yr)
                 </span>
                 <button
                   type="button"
@@ -482,6 +673,46 @@ export function OverviewPage({ onNavigate, onLoadPresetInAnalyzer }: OverviewPag
               </div>
             </div>
           ))}
+        </div>
+      </section>
+
+      {/* 7. FAQ Section */}
+      <section className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 space-y-6">
+        <div className="text-center space-y-2">
+          <h2 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-slate-900">
+            Frequently Asked Questions
+          </h2>
+          <p className="text-sm sm:text-base text-slate-600">
+            Details on pricing rigor, deterministic math, and workload data handling.
+          </p>
+        </div>
+
+        <div className="bg-white border border-slate-200 rounded-xl divide-y divide-slate-200">
+          {FAQ_ITEMS.map((item, idx) => {
+            const isOpen = openFaqIndex === idx;
+            return (
+              <div key={item.q}>
+                <button
+                  type="button"
+                  aria-expanded={isOpen}
+                  onClick={() => setOpenFaqIndex(isOpen ? null : idx)}
+                  className="w-full px-6 py-4 flex items-center justify-between gap-4 text-left hover:bg-slate-50/70 transition-colors cursor-pointer"
+                >
+                  <span className="font-display text-sm sm:text-base font-semibold text-slate-900">
+                    {item.q}
+                  </span>
+                  {isOpen ? (
+                    <ChevronUp className="w-4 h-4 text-slate-500 shrink-0" />
+                  ) : (
+                    <ChevronDown className="w-4 h-4 text-slate-500 shrink-0" />
+                  )}
+                </button>
+                {isOpen && (
+                  <div className="px-6 pb-5 text-sm text-slate-600 leading-relaxed">{item.a}</div>
+                )}
+              </div>
+            );
+          })}
         </div>
       </section>
     </div>

@@ -13,10 +13,16 @@ import {
   type IntakeRequest,
   type WorkloadConstraint,
 } from '../lib/schemas.ts';
-import { assertAiBudgetAvailable, recordAiSpend } from './budget.ts';
+import {
+  estimateReservationUsd,
+  reconcileAiBudgetAfterCall,
+  reserveAiBudgetForCall,
+  rollbackAiBudgetReservation,
+} from './budget.ts';
 import { AppError, fetchWithTimeout, safeLog } from './errors.ts';
 
 const AI_TIMEOUT_MS = 25_000;
+const MAX_TRANSIENT_RETRIES = 2;
 
 function getOpenAiKey(): string | null {
   const key = process.env.OPENAI_API_KEY?.trim();
@@ -55,6 +61,56 @@ function withTimeoutPromise<T>(promise: Promise<T>, timeoutMs: number, label: st
         reject(err);
       });
   });
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function isRetryableError(err: unknown): boolean {
+  if (err instanceof AppError) {
+    if (
+      err.code === 'MISSING_CREDENTIALS' ||
+      err.code === 'INVALID_REQUEST' ||
+      err.code === 'AI_BUDGET_EXHAUSTED'
+    ) {
+      return false;
+    }
+    if (err.statusCode === 504 || err.statusCode === 503 || err.statusCode === 429) {
+      return true;
+    }
+    if (err.details && typeof err.details === 'object' && 'upstreamStatus' in err.details) {
+      const s = Number((err.details as { upstreamStatus?: unknown }).upstreamStatus);
+      return s === 429 || s >= 500;
+    }
+    return false;
+  }
+  return err instanceof Error;
+}
+
+async function withRetry<T>(
+  operationName: string,
+  fn: (attempt: number) => Promise<T>,
+  maxRetries = MAX_TRANSIENT_RETRIES,
+): Promise<T> {
+  let lastErr: unknown;
+  for (let attempt = 0; attempt <= maxRetries; attempt++) {
+    try {
+      return await fn(attempt);
+    } catch (err) {
+      lastErr = err;
+      if (attempt >= maxRetries || !isRetryableError(err)) {
+        throw err;
+      }
+      const backoffMs = Math.min(1500, 300 * Math.pow(2, attempt) + Math.floor(Math.random() * 100));
+      safeLog('warn', `Retrying transient AI call: ${operationName}`, {
+        attempt: attempt + 1,
+        backoffMs,
+      });
+      await sleep(backoffMs);
+    }
+  }
+  throw lastErr;
 }
 
 function buildIntakeSystemPrompt(): string {
@@ -245,6 +301,20 @@ function postValidateIntakeExtraction(raw: IntakeExtractionResult): IntakeExtrac
   };
 }
 
+function extractGeminiUsage(
+  interaction: { usage?: { total_input_tokens?: number; total_output_tokens?: number; total_tokens?: number } },
+  fallbackInputChars: number,
+  fallbackOutputChars: number,
+): { totalTokens: number; actualCostUsd: number } {
+  const inputTokens =
+    interaction.usage?.total_input_tokens ?? Math.max(200, Math.ceil(fallbackInputChars / 3.8));
+  const outputTokens =
+    interaction.usage?.total_output_tokens ?? Math.max(150, Math.ceil(fallbackOutputChars / 3.8));
+  const totalTokens = interaction.usage?.total_tokens ?? inputTokens + outputTokens;
+  const actualCostUsd = (inputTokens / 1_000_000) * 0.1 + (outputTokens / 1_000_000) * 0.4;
+  return { totalTokens, actualCostUsd: Number(actualCostUsd.toFixed(6)) };
+}
+
 export async function extractIntakeWorkloads(request: IntakeRequest): Promise<{
   extraction: IntakeExtractionResult;
   providerUsed: 'openai' | 'gemini';
@@ -284,60 +354,179 @@ export async function extractIntakeWorkloads(request: IntakeRequest): Promise<{
     );
   }
 
-  await assertAiBudgetAvailable(selectedProvider);
-
   const systemPrompt = buildIntakeSystemPrompt();
   const userInput = `${request.companyName ? `Company: ${request.companyName}\n` : ''}Workload description:\n${request.description}`;
 
-  if (selectedProvider === 'openai') {
-    const modelUsed = 'gpt-4o-mini';
-    const response = await fetchWithTimeout(
-      'https://api.openai.com/v1/chat/completions',
-      {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${openAiKey}`,
-        },
-        body: JSON.stringify({
-          model: modelUsed,
-          response_format: { type: 'json_object' },
-          messages: [
-            { role: 'system', content: systemPrompt },
-            { role: 'user', content: userInput },
-          ],
-          temperature: 0.1,
-        }),
-      },
-      AI_TIMEOUT_MS,
-      'OpenAI Intake API',
-    );
+  // Atomic budget reservation BEFORE calling upstream provider
+  const reservedUsd = estimateReservationUsd(
+    selectedProvider,
+    systemPrompt.length + userInput.length,
+  );
+  await reserveAiBudgetForCall(selectedProvider, reservedUsd);
 
-    if (!response.ok) {
-      const errText = await response.text().catch(() => '');
-      safeLog('error', 'OpenAI intake failed', { status: response.status, body: errText.slice(0, 250) });
-      throw new AppError(
-        502,
-        'AI_PROVIDER_ERROR',
-        `OpenAI API returned status ${response.status}. Verify OPENAI_API_KEY and billing quota.`,
+  try {
+    if (selectedProvider === 'openai') {
+      const modelUsed = 'gpt-4o-mini';
+      const body = await withRetry('openai-intake', async () => {
+        const response = await fetchWithTimeout(
+          'https://api.openai.com/v1/chat/completions',
+          {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${openAiKey}`,
+            },
+            body: JSON.stringify({
+              model: modelUsed,
+              response_format: { type: 'json_object' },
+              messages: [
+                { role: 'system', content: systemPrompt },
+                { role: 'user', content: userInput },
+              ],
+              temperature: 0.1,
+            }),
+          },
+          AI_TIMEOUT_MS,
+          'OpenAI Intake API',
+        );
+
+        if (!response.ok) {
+          const errText = await response.text().catch(() => '');
+          safeLog('error', 'OpenAI intake failed', {
+            status: response.status,
+            body: errText.slice(0, 250),
+          });
+          throw new AppError(
+            response.status === 429 ? 503 : 502,
+            'AI_PROVIDER_ERROR',
+            `OpenAI API returned status ${response.status}. Verify OPENAI_API_KEY and billing quota.`,
+            { upstreamStatus: response.status },
+          );
+        }
+
+        return (await response.json()) as {
+          choices?: Array<{ message?: { content?: string } }>;
+          usage?: { prompt_tokens?: number; completion_tokens?: number };
+        };
+      });
+
+      const rawText = body.choices?.[0]?.message?.content?.trim();
+      if (!rawText) {
+        throw new AppError(502, 'AI_PROVIDER_ERROR', 'OpenAI returned an empty intake response.');
+      }
+
+      let parsedJson: unknown;
+      try {
+        parsedJson = JSON.parse(rawText);
+      } catch {
+        throw new AppError(502, 'AI_PROVIDER_ERROR', 'OpenAI returned malformed JSON.');
+      }
+
+      const normalized = normalizeParsedPayload(parsedJson);
+      const validated = IntakeExtractionResultSchema.safeParse(normalized);
+      if (!validated.success) {
+        throw new AppError(
+          502,
+          'AI_PROVIDER_ERROR',
+          'OpenAI intake response failed schema validation.',
+          validated.error.flatten(),
+        );
+      }
+
+      const promptTokens =
+        body.usage?.prompt_tokens ?? Math.ceil((systemPrompt.length + userInput.length) / 3.8);
+      const completionTokens = body.usage?.completion_tokens ?? Math.ceil(rawText.length / 3.8);
+      const actualCost = Number(
+        ((promptTokens / 1_000_000) * 0.15 + (completionTokens / 1_000_000) * 0.6).toFixed(6),
       );
+      await reconcileAiBudgetAfterCall(
+        'openai',
+        reservedUsd,
+        actualCost,
+        promptTokens + completionTokens,
+      );
+
+      return {
+        extraction: postValidateIntakeExtraction(validated.data),
+        providerUsed: 'openai',
+        modelUsed,
+      };
     }
 
-    const body = (await response.json()) as {
-      choices?: Array<{ message?: { content?: string } }>;
-      usage?: { prompt_tokens?: number; completion_tokens?: number };
-    };
+    // Gemini fallback via @google/genai Interactions API
+    const modelUsed = 'gemini-helium';
+    const interaction = await withRetry('gemini-intake', async () => {
+      try {
+        return await withTimeoutPromise(
+          geminiClient!.interactions.create({
+            model: modelUsed,
+            input: userInput,
+            system_instruction: systemPrompt,
+            generation_config: { thinking_level: 'low' },
+            store: false,
+            response_format: {
+              type: 'text',
+              mime_type: 'application/json',
+              schema: {
+                type: 'object',
+                properties: {
+                  companyName: { type: 'string' },
+                  workloads: {
+                    type: 'array',
+                    items: {
+                      type: 'object',
+                      properties: {
+                        name: { type: 'string' },
+                        category: { type: 'string' },
+                        provider: { type: 'string' },
+                        currentModelId: { type: 'string' },
+                        monthlyRequests: { type: 'number' },
+                        avgInputTokens: { type: 'number' },
+                        avgOutputTokens: { type: 'number' },
+                        qualityRequirement: { type: 'string' },
+                        constraints: { type: 'array', items: { type: 'string' } },
+                        repeatedInputPct: { type: 'number' },
+                        cacheEligible: { type: 'boolean' },
+                        batchEligible: { type: 'boolean' },
+                        batchEligiblePct: { type: 'number' },
+                        latencyRequirement: { type: 'string' },
+                        notes: { type: 'string' },
+                      },
+                      required: ['name'],
+                    },
+                  },
+                  missingFields: { type: 'array', items: { type: 'string' } },
+                  clarificationQuestions: { type: 'array', items: { type: 'string' } },
+                  extractionNotes: { type: 'string' },
+                },
+                required: ['workloads', 'missingFields', 'clarificationQuestions', 'extractionNotes'],
+              },
+            },
+          }),
+          AI_TIMEOUT_MS,
+          'Gemini Intake API',
+        );
+      } catch (err: unknown) {
+        if (err instanceof AppError) throw err;
+        safeLog('error', 'Gemini intake failed', { err });
+        throw new AppError(
+          502,
+          'AI_PROVIDER_ERROR',
+          err instanceof Error ? err.message : 'Gemini intake extraction failed.',
+        );
+      }
+    });
 
-    const rawText = body.choices?.[0]?.message?.content?.trim();
-    if (!rawText) {
-      throw new AppError(502, 'AI_PROVIDER_ERROR', 'OpenAI returned an empty intake response.');
+    const rawJson = interaction.output_text?.trim();
+    if (!rawJson) {
+      throw new AppError(502, 'AI_PROVIDER_ERROR', 'Gemini returned an empty intake response.');
     }
 
     let parsedJson: unknown;
     try {
-      parsedJson = JSON.parse(rawText);
+      parsedJson = JSON.parse(rawJson);
     } catch {
-      throw new AppError(502, 'AI_PROVIDER_ERROR', 'OpenAI returned malformed JSON.');
+      throw new AppError(502, 'AI_PROVIDER_ERROR', 'Gemini returned malformed JSON.');
     }
 
     const normalized = normalizeParsedPayload(parsedJson);
@@ -346,116 +535,28 @@ export async function extractIntakeWorkloads(request: IntakeRequest): Promise<{
       throw new AppError(
         502,
         'AI_PROVIDER_ERROR',
-        'OpenAI intake response failed schema validation.',
+        'Gemini intake response failed schema validation.',
         validated.error.flatten(),
       );
     }
 
-    const promptTokens = body.usage?.prompt_tokens ?? 650;
-    const completionTokens = body.usage?.completion_tokens ?? 400;
-    const estCost = (promptTokens / 1_000_000) * 0.15 + (completionTokens / 1_000_000) * 0.6;
-    await recordAiSpend('openai', promptTokens + completionTokens, estCost);
+    const usage = extractGeminiUsage(
+      interaction as { usage?: { total_input_tokens?: number; total_output_tokens?: number; total_tokens?: number } },
+      systemPrompt.length + userInput.length,
+      rawJson.length,
+    );
+    await reconcileAiBudgetAfterCall('gemini', reservedUsd, usage.actualCostUsd, usage.totalTokens);
 
     return {
       extraction: postValidateIntakeExtraction(validated.data),
-      providerUsed: 'openai',
+      providerUsed: 'gemini',
       modelUsed,
     };
+  } catch (err) {
+    // Guaranteed failed-request rollback of reserved budget
+    await rollbackAiBudgetReservation(selectedProvider, reservedUsd);
+    throw err;
   }
-
-  // Gemini fallback via @google/genai Interactions API
-  const modelUsed = 'gemini-helium';
-  let interaction;
-  try {
-    interaction = await withTimeoutPromise(
-      geminiClient!.interactions.create({
-        model: modelUsed,
-        input: userInput,
-        system_instruction: systemPrompt,
-        generation_config: { thinking_level: 'low' },
-        store: false,
-        response_format: {
-          type: 'text',
-          mime_type: 'application/json',
-          schema: {
-            type: 'object',
-            properties: {
-              companyName: { type: 'string' },
-              workloads: {
-                type: 'array',
-                items: {
-                  type: 'object',
-                  properties: {
-                    name: { type: 'string' },
-                    category: { type: 'string' },
-                    provider: { type: 'string' },
-                    currentModelId: { type: 'string' },
-                    monthlyRequests: { type: 'number' },
-                    avgInputTokens: { type: 'number' },
-                    avgOutputTokens: { type: 'number' },
-                    qualityRequirement: { type: 'string' },
-                    constraints: { type: 'array', items: { type: 'string' } },
-                    repeatedInputPct: { type: 'number' },
-                    cacheEligible: { type: 'boolean' },
-                    batchEligible: { type: 'boolean' },
-                    batchEligiblePct: { type: 'number' },
-                    latencyRequirement: { type: 'string' },
-                    notes: { type: 'string' },
-                  },
-                  required: ['name'],
-                },
-              },
-              missingFields: { type: 'array', items: { type: 'string' } },
-              clarificationQuestions: { type: 'array', items: { type: 'string' } },
-              extractionNotes: { type: 'string' },
-            },
-            required: ['workloads', 'missingFields', 'clarificationQuestions', 'extractionNotes'],
-          },
-        },
-      }),
-      AI_TIMEOUT_MS,
-      'Gemini Intake API',
-    );
-  } catch (err: unknown) {
-    if (err instanceof AppError) throw err;
-    safeLog('error', 'Gemini intake failed', { err });
-    throw new AppError(
-      502,
-      'AI_PROVIDER_ERROR',
-      err instanceof Error ? err.message : 'Gemini intake extraction failed.',
-    );
-  }
-
-  const rawJson = interaction.output_text?.trim();
-  if (!rawJson) {
-    throw new AppError(502, 'AI_PROVIDER_ERROR', 'Gemini returned an empty intake response.');
-  }
-
-  let parsedJson: unknown;
-  try {
-    parsedJson = JSON.parse(rawJson);
-  } catch {
-    throw new AppError(502, 'AI_PROVIDER_ERROR', 'Gemini returned malformed JSON.');
-  }
-
-  const normalized = normalizeParsedPayload(parsedJson);
-  const validated = IntakeExtractionResultSchema.safeParse(normalized);
-  if (!validated.success) {
-    throw new AppError(
-      502,
-      'AI_PROVIDER_ERROR',
-      'Gemini intake response failed schema validation.',
-      validated.error.flatten(),
-    );
-  }
-
-  await recordAiSpend('gemini', 1200, 0.0005);
-
-  return {
-    extraction: postValidateIntakeExtraction(validated.data),
-    providerUsed: 'gemini',
-    modelUsed,
-  };
 }
 
 export async function generateArchitectureAudit(
@@ -469,8 +570,6 @@ export async function generateArchitectureAudit(
       'GEMINI_API_KEY is not configured in Settings > Secrets. Add a valid key to run AI architecture reviews.',
     );
   }
-
-  await assertAiBudgetAvailable('gemini');
 
   const workloadSummary = payload.workloads
     .map(
@@ -488,79 +587,95 @@ ${workloadSummary}
 
 Return a concise, technical implementation brief covering routing rules, prompt prefix caching layout, async batching candidates, and quality evaluation guardrails.`;
 
+  const systemInstruction =
+    'You are a principal FinOps and LLM systems architect at RouteReceipt. Provide concrete, implementation-ready engineering recommendations grounded strictly in the provided token counts, models, and workload notes. Never invent benchmarks or fake numbers.';
+
+  const reservedUsd = estimateReservationUsd('gemini', systemInstruction.length + promptText.length);
+  await reserveAiBudgetForCall('gemini', reservedUsd);
+
   const modelUsed = 'gemini-helium';
-  let interaction;
   try {
-    interaction = await withTimeoutPromise(
-      ai.interactions.create({
-        model: modelUsed,
-        input: promptText,
-        system_instruction:
-          'You are a principal FinOps and LLM systems architect at RouteReceipt. Provide concrete, implementation-ready engineering recommendations grounded strictly in the provided token counts, models, and workload notes. Never invent benchmarks or fake numbers.',
-        generation_config: { thinking_level: 'low' },
-        store: false,
-        response_format: {
-          type: 'text',
-          mime_type: 'application/json',
-          schema: {
-            type: 'object',
-            properties: {
-              executiveSummary: { type: 'string' },
-              routingPolicy: { type: 'string' },
-              cachingStrategy: { type: 'string' },
-              promptAndBatchTactics: { type: 'array', items: { type: 'string' } },
-              riskGuardrails: { type: 'array', items: { type: 'string' } },
+    const interaction = await withRetry('gemini-audit', async () => {
+      try {
+        return await withTimeoutPromise(
+          ai.interactions.create({
+            model: modelUsed,
+            input: promptText,
+            system_instruction: systemInstruction,
+            generation_config: { thinking_level: 'low' },
+            store: false,
+            response_format: {
+              type: 'text',
+              mime_type: 'application/json',
+              schema: {
+                type: 'object',
+                properties: {
+                  executiveSummary: { type: 'string' },
+                  routingPolicy: { type: 'string' },
+                  cachingStrategy: { type: 'string' },
+                  promptAndBatchTactics: { type: 'array', items: { type: 'string' } },
+                  riskGuardrails: { type: 'array', items: { type: 'string' } },
+                },
+                required: [
+                  'executiveSummary',
+                  'routingPolicy',
+                  'cachingStrategy',
+                  'promptAndBatchTactics',
+                  'riskGuardrails',
+                ],
+              },
             },
-            required: [
-              'executiveSummary',
-              'routingPolicy',
-              'cachingStrategy',
-              'promptAndBatchTactics',
-              'riskGuardrails',
-            ],
-          },
-        },
-      }),
-      AI_TIMEOUT_MS,
-      'Gemini AI Architecture Audit',
+          }),
+          AI_TIMEOUT_MS,
+          'Gemini AI Architecture Audit',
+        );
+      } catch (err: unknown) {
+        if (err instanceof AppError) throw err;
+        safeLog('error', 'Gemini architecture audit failed', { err });
+        throw new AppError(
+          502,
+          'AI_PROVIDER_ERROR',
+          err instanceof Error ? err.message : 'Upstream Gemini request failed.',
+        );
+      }
+    });
+
+    const rawJson = interaction.output_text?.trim();
+    if (!rawJson) {
+      throw new AppError(502, 'AI_PROVIDER_ERROR', 'The AI model returned an empty response.');
+    }
+
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(rawJson);
+    } catch {
+      throw new AppError(502, 'AI_PROVIDER_ERROR', 'The AI model returned malformed JSON.');
+    }
+
+    const validated = AiAuditOutputSchema.safeParse(parsed);
+    if (!validated.success) {
+      throw new AppError(
+        502,
+        'AI_PROVIDER_ERROR',
+        'AI review response failed schema validation.',
+        validated.error.flatten(),
+      );
+    }
+
+    const usage = extractGeminiUsage(
+      interaction as { usage?: { total_input_tokens?: number; total_output_tokens?: number; total_tokens?: number } },
+      systemInstruction.length + promptText.length,
+      rawJson.length,
     );
-  } catch (err: unknown) {
-    if (err instanceof AppError) throw err;
-    safeLog('error', 'Gemini architecture audit failed', { err });
-    throw new AppError(
-      502,
-      'AI_PROVIDER_ERROR',
-      err instanceof Error ? err.message : 'Upstream Gemini request failed.',
-    );
+    await reconcileAiBudgetAfterCall('gemini', reservedUsd, usage.actualCostUsd, usage.totalTokens);
+
+    return {
+      ...validated.data,
+      generatedAt: new Date().toISOString(),
+      modelUsed,
+    };
+  } catch (err) {
+    await rollbackAiBudgetReservation('gemini', reservedUsd);
+    throw err;
   }
-
-  const rawJson = interaction.output_text?.trim();
-  if (!rawJson) {
-    throw new AppError(502, 'AI_PROVIDER_ERROR', 'The AI model returned an empty response.');
-  }
-
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(rawJson);
-  } catch {
-    throw new AppError(502, 'AI_PROVIDER_ERROR', 'The AI model returned malformed JSON.');
-  }
-
-  const validated = AiAuditOutputSchema.safeParse(parsed);
-  if (!validated.success) {
-    throw new AppError(
-      502,
-      'AI_PROVIDER_ERROR',
-      'AI review response failed schema validation.',
-      validated.error.flatten(),
-    );
-  }
-
-  await recordAiSpend('gemini', 1800, 0.0008);
-
-  return {
-    ...validated.data,
-    generatedAt: new Date().toISOString(),
-    modelUsed,
-  };
 }

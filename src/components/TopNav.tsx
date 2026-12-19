@@ -1,7 +1,15 @@
 import { Menu, X } from 'lucide-react';
 import { useState } from 'react';
 
-export type RouteView = 'overview' | 'analyze' | 'models' | 'reports' | 'report' | 'privacy';
+export type RouteView =
+  | 'overview'
+  | 'analyze'
+  | 'review'
+  | 'results'
+  | 'models'
+  | 'reports'
+  | 'report'
+  | 'privacy';
 
 interface TopNavProps {
   activeView: RouteView;
@@ -10,10 +18,10 @@ interface TopNavProps {
 
 const NAV_ITEMS: Array<{ label: string; view: RouteView; path: string }> = [
   { label: 'Overview', view: 'overview', path: '/' },
-  { label: 'Cost Analyzer', view: 'analyze', path: '/analyze' },
-  { label: 'Model Catalog', view: 'models', path: '/models' },
-  { label: 'Saved Reports', view: 'reports', path: '/reports' },
-  { label: 'Privacy', view: 'privacy', path: '/privacy' },
+  { label: 'Analyze', view: 'analyze', path: '/analyze' },
+  { label: 'Review', view: 'review', path: '/review' },
+  { label: 'Results', view: 'results', path: '/results' },
+  { label: 'Models', view: 'models', path: '/models' },
 ];
 
 export function TopNav({ activeView, onNavigate }: TopNavProps) {
@@ -46,7 +54,8 @@ export function TopNav({ activeView, onNavigate }: TopNavProps) {
         >
           {NAV_ITEMS.map((item) => {
             const isActive =
-              activeView === item.view || (activeView === 'report' && item.view === 'reports');
+              activeView === item.view ||
+              ((activeView === 'report' || activeView === 'reports') && item.view === 'results');
             return (
               <a
                 key={item.path}
@@ -91,7 +100,11 @@ export function TopNav({ activeView, onNavigate }: TopNavProps) {
 
       {mobileOpen && (
         <div className="md:hidden border-t border-slate-200 bg-white px-4 py-3 space-y-1">
-          {NAV_ITEMS.map((item) => {
+          {[
+            ...NAV_ITEMS,
+            { label: 'Saved Reports', view: 'reports' as RouteView, path: '/reports' },
+            { label: 'Privacy', view: 'privacy' as RouteView, path: '/privacy' },
+          ].map((item) => {
             const isActive = activeView === item.view;
             return (
               <a
@@ -101,8 +114,10 @@ export function TopNav({ activeView, onNavigate }: TopNavProps) {
                   e.preventDefault();
                   handleLinkClick(item.path);
                 }}
-                className={`block px-3 py-2.5 rounded-lg text-sm font-medium min-h-[44px] flex items-center ${
-                  isActive ? 'bg-slate-100 text-slate-900 font-semibold' : 'text-slate-700 hover:bg-slate-50'
+                className={`px-3 py-2.5 rounded-lg text-sm font-medium min-h-[44px] flex items-center ${
+                  isActive
+                    ? 'bg-slate-100 text-slate-900 font-semibold'
+                    : 'text-slate-700 hover:bg-slate-50'
                 }`}
               >
                 {item.label}

@@ -6,6 +6,7 @@ import { formatDateTime, formatUsd } from '../lib/format.ts';
 interface ReportsListPageProps {
   reports: PortfolioReport[];
   loading: boolean;
+  loadError?: string | null;
   onOpenReport: (report: PortfolioReport) => void;
   onDeleteReport: (id: string) => Promise<void>;
   onNavigate: (path: string) => void;
@@ -14,12 +15,14 @@ interface ReportsListPageProps {
 export function ReportsListPage({
   reports,
   loading,
+  loadError,
   onOpenReport,
   onDeleteReport,
   onNavigate,
 }: ReportsListPageProps) {
   const [query, setQuery] = useState('');
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
 
   const filtered = reports.filter((r) => {
     const q = query.trim().toLowerCase();
@@ -28,9 +31,12 @@ export function ReportsListPage({
   });
 
   const handleDelete = async (id: string) => {
+    setActionError(null);
     setDeletingId(id);
     try {
       await onDeleteReport(id);
+    } catch (err: unknown) {
+      setActionError(err instanceof Error ? err.message : 'Unable to delete report.');
     } finally {
       setDeletingId(null);
     }
@@ -51,6 +57,7 @@ export function ReportsListPage({
         <div className="flex items-center gap-3">
           <input
             type="text"
+            aria-label="Search saved reports"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Search by company or ID..."
@@ -66,6 +73,15 @@ export function ReportsListPage({
         </div>
       </div>
 
+      {(loadError || actionError) && (
+        <div
+          role="alert"
+          className="p-4 text-sm text-red-800 bg-red-50 border border-red-200 rounded-xl"
+        >
+          {actionError || loadError}
+        </div>
+      )}
+
       {loading ? (
         <div className="bg-white border border-slate-200 rounded-xl p-6 space-y-3 animate-pulse">
           <div className="h-10 bg-slate-100 rounded" />
@@ -78,16 +94,28 @@ export function ReportsListPage({
             No Optimization Reports Found
           </h2>
           <p className="text-sm text-slate-600 max-w-md mx-auto">
-            Run a new workload cost audit in the analyzer to generate a shareable RouteReceipt
-            breakdown.
+            {query.trim()
+              ? 'No saved reports match your search query. Clear the search box or create a new audit.'
+              : 'Run a new workload cost audit in the analyzer to generate a shareable RouteReceipt breakdown.'}
           </p>
-          <button
-            type="button"
-            onClick={() => onNavigate('/analyze')}
-            className="px-5 py-2.5 min-h-[42px] text-sm font-semibold text-white bg-blue-700 hover:bg-blue-800 rounded-lg cursor-pointer"
-          >
-            Create First Audit
-          </button>
+          <div className="flex flex-wrap justify-center gap-3">
+            {query.trim() && (
+              <button
+                type="button"
+                onClick={() => setQuery('')}
+                className="px-4 py-2.5 min-h-[42px] text-sm font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg cursor-pointer"
+              >
+                Clear Search
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => onNavigate('/analyze')}
+              className="px-5 py-2.5 min-h-[42px] text-sm font-semibold text-white bg-blue-700 hover:bg-blue-800 rounded-lg cursor-pointer"
+            >
+              Create First Audit
+            </button>
+          </div>
         </div>
       ) : (
         <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
@@ -99,7 +127,7 @@ export function ReportsListPage({
                   <th className="py-3 px-4">Receipt ID · Date</th>
                   <th className="py-3 px-4 text-right">Workloads</th>
                   <th className="py-3 px-4 text-right">Baseline / mo</th>
-                  <th className="py-3 px-4 text-right">Optimized / mo</th>
+                  <th className="py-3 px-4 text-right">Verified / mo</th>
                   <th className="py-3 px-4 text-right">Annual Savings</th>
                   <th className="py-3 px-4 text-right">Actions</th>
                 </tr>
@@ -116,7 +144,11 @@ export function ReportsListPage({
                         {r.companyName}
                       </button>
                       <div className="text-xs text-slate-500 capitalize">
-                        {r.qualityTolerance} · {r.allowCrossProvider ? 'Cross-provider' : 'Same-provider'}
+                        {r.qualityTolerance} ·{' '}
+                        {r.allowCrossProvider ? 'Cross-provider' : 'Same-provider'} ·{' '}
+                        <span className={r.isPublic ? 'text-blue-700 font-medium' : ''}>
+                          {r.isPublic ? 'Public link enabled' : 'Private'}
+                        </span>
                       </div>
                     </td>
                     <td className="py-3.5 px-4 font-mono text-xs text-slate-600">
@@ -129,10 +161,11 @@ export function ReportsListPage({
                       {formatUsd(r.baselineMonthly)}
                     </td>
                     <td className="py-3.5 px-4 text-right font-mono font-semibold tabular-nums text-slate-900">
-                      {formatUsd(r.optimizedMonthly)}
+                      {formatUsd(r.verifiedOptimizedMonthly ?? r.optimizedMonthly)}
                     </td>
                     <td className="py-3.5 px-4 text-right font-mono font-semibold tabular-nums text-emerald-700">
-                      {formatUsd(r.totalAnnualSavings)} (-{r.savingsPercent}%)
+                      {formatUsd(r.verifiedAnnualSavings ?? r.totalAnnualSavings)} (-
+                      {r.verifiedSavingsPercent ?? r.savingsPercent}%)
                     </td>
                     <td className="py-3.5 px-4 text-right">
                       <div className="inline-flex items-center gap-1">

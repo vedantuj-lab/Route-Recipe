@@ -15,12 +15,16 @@ export class AppError extends Error {
   }
 }
 
-function redactSensitiveString(value: string): string {
+export function redactSensitiveString(value: string): string {
   return value
     .replace(/(sk-[a-zA-Z0-9_-]{8,})/g, 'sk-***REDACTED***')
     .replace(/(AIza[a-zA-Z0-9_-]{8,})/g, 'AIza***REDACTED***')
     .replace(/(re_[a-zA-Z0-9_-]{8,})/g, 're_***REDACTED***')
+    .replace(/(sb_secret_[a-zA-Z0-9_-]{8,})/g, 'sb_secret_***REDACTED***')
+    .replace(/(sbp_[a-zA-Z0-9_-]{8,})/g, 'sbp_***REDACTED***')
+    .replace(/(eyJ[a-zA-Z0-9_-]{12,}\.[a-zA-Z0-9_-]{12,}\.[a-zA-Z0-9_-]*)/g, 'jwt***REDACTED***')
     .replace(/(Bearer\s+[a-zA-Z0-9._-]{8,})/gi, 'Bearer ***REDACTED***')
+    .replace(/([?&](?:apikey|api_key|token|key)=)[^&\s]+/gi, '$1***REDACTED***')
     .replace(/([a-zA-Z0-9._%+-]+)@([a-zA-Z0-9.-]+\.[a-zA-Z]{2,})/g, '***@$2');
 }
 
@@ -38,8 +42,8 @@ function sanitizeMeta(meta: unknown): unknown {
   if (typeof meta === 'object') {
     const out: Record<string, unknown> = {};
     for (const [k, v] of Object.entries(meta as Record<string, unknown>)) {
-      if (/key|secret|token|password|authorization/i.test(k)) {
-        out[k] = '***REDACTED***';
+      if (/key|secret|token|password|authorization|email|notes/i.test(k)) {
+        out[k] = typeof v === 'string' && k.toLowerCase() === 'email' ? redactSensitiveString(v) : '***REDACTED***';
       } else {
         out[k] = sanitizeMeta(v);
       }

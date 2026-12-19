@@ -1,5 +1,6 @@
 import {
   MODEL_CATALOG,
+  getEffectiveModelRates,
   getVerifiedAvailableModels,
   isModelEligibleForRecommendation,
   type EvidenceType,
@@ -53,10 +54,12 @@ export function estimateMonthlySpendOnModel(
   monthlyInputTokens: number,
   monthlyOutputTokens: number,
   model: LlmModelSpec,
+  avgInputTokens = 0,
 ): number {
+  const rates = getEffectiveModelRates(model, avgInputTokens);
   return (
-    (monthlyInputTokens / 1_000_000) * model.inputPer1M +
-    (monthlyOutputTokens / 1_000_000) * model.outputPer1M
+    (monthlyInputTokens / 1_000_000) * rates.inputPer1M +
+    (monthlyOutputTokens / 1_000_000) * rates.outputPer1M
   );
 }
 
@@ -271,7 +274,12 @@ function buildRecommendationEntry(
   allowCrossProvider: boolean,
   exactCapabilityMatch: boolean,
 ): WorkloadModelRecommendation {
-  const estSpend = estimateMonthlySpendOnModel(monthlyInputTokens, monthlyOutputTokens, candidate);
+  const estSpend = estimateMonthlySpendOnModel(
+    monthlyInputTokens,
+    monthlyOutputTokens,
+    candidate,
+    item.avgInputTokens,
+  );
   const monthlySavings = currentMonthlySpend - estSpend;
   const savingsPercent =
     currentMonthlySpend > 0 ? Math.round((monthlySavings / currentMonthlySpend) * 1000) / 10 : 0;
@@ -319,6 +327,7 @@ export function generateWorkloadRecommendations(
     monthlyInputTokens,
     monthlyOutputTokens,
     current,
+    item.avgInputTokens,
   );
 
   const verifiedActiveCatalog = getVerifiedAvailableModels();
@@ -354,7 +363,12 @@ export function generateWorkloadRecommendations(
   }
 
   const scored = suitableCandidates.map((m) => {
-    const spend = estimateMonthlySpendOnModel(monthlyInputTokens, monthlyOutputTokens, m);
+    const spend = estimateMonthlySpendOnModel(
+      monthlyInputTokens,
+      monthlyOutputTokens,
+      m,
+      item.avgInputTokens,
+    );
     const qualityScore = qualityScoreForWorkload(m, item);
     return {
       model: m,

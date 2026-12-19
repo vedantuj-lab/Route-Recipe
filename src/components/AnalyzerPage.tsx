@@ -1,6 +1,9 @@
 import { AlertCircle, CheckCircle2, Copy, HelpCircle, Plus, Sparkles, Trash2 } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import {
+  COMMITMENT_DISCOUNT_LABEL,
+  DEFAULT_SIMULATOR_CONTROLS,
+  ILLUSTRATIVE_COMMITMENT_DISCOUNT_PCT,
   PRESET_PORTFOLIOS,
   calculatePortfolioOptimization,
   type PortfolioReport,
@@ -32,6 +35,7 @@ interface AnalyzerPageProps {
   draft: AnalyzeRequest;
   onUpdateDraft: (next: AnalyzeRequest) => void;
   onReportGenerated: (report: PortfolioReport) => void;
+  onNavigate?: (path: string) => void;
 }
 
 const CATEGORIES: Array<{ value: WorkloadCategory; label: string }> = [
@@ -81,7 +85,12 @@ function InfoTip({ text }: { text: string }) {
   );
 }
 
-export function AnalyzerPage({ draft, onUpdateDraft, onReportGenerated }: AnalyzerPageProps) {
+export function AnalyzerPage({
+  draft,
+  onUpdateDraft,
+  onReportGenerated,
+  onNavigate,
+}: AnalyzerPageProps) {
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [expandedId, setExpandedId] = useState<string>(draft.workloads[0]?.id ?? '');
@@ -1050,7 +1059,7 @@ export function AnalyzerPage({ draft, onUpdateDraft, onReportGenerated }: Analyz
                           </label>
                           <input
                             type="number"
-                            min={1}
+                            min={0}
                             step={1000}
                             value={Number.isNaN(w.monthlyRequests) ? '' : w.monthlyRequests}
                             onChange={(e) =>
@@ -1068,7 +1077,7 @@ export function AnalyzerPage({ draft, onUpdateDraft, onReportGenerated }: Analyz
                           </label>
                           <input
                             type="number"
-                            min={1}
+                            min={0}
                             step={100}
                             value={Number.isNaN(w.avgInputTokens) ? '' : w.avgInputTokens}
                             onChange={(e) =>
@@ -1086,7 +1095,7 @@ export function AnalyzerPage({ draft, onUpdateDraft, onReportGenerated }: Analyz
                           </label>
                           <input
                             type="number"
-                            min={1}
+                            min={0}
                             step={50}
                             value={Number.isNaN(w.avgOutputTokens) ? '' : w.avgOutputTokens}
                             onChange={(e) =>
@@ -1369,6 +1378,12 @@ export function AnalyzerPage({ draft, onUpdateDraft, onReportGenerated }: Analyz
                                   className="w-full accent-blue-700 cursor-pointer"
                                 />
                               </div>
+                              <div className="flex justify-between text-xs text-slate-600 pt-1 border-t border-slate-100">
+                                <span>Primary / Complex Tier % (Total 100%)</span>
+                                <span className="font-mono font-semibold text-slate-900 tabular-nums">
+                                  {Math.max(0, 100 - w.routingSimplePct - w.routingMediumPct)}%
+                                </span>
+                              </div>
                             </div>
                           )}
                         </div>
@@ -1521,7 +1536,7 @@ export function AnalyzerPage({ draft, onUpdateDraft, onReportGenerated }: Analyz
           </div>
         </div>
 
-        {/* Right Sticky Live Receipt & Confirmation Gate */}
+        {/* Right Sticky Live Receipt, Interactive Simulator & Confirmation Gate */}
         <aside className="lg:col-span-4 lg:sticky lg:top-24">
           <div className="bg-white border border-slate-200 rounded-xl p-6 space-y-5">
             <div className="pb-4 border-b border-slate-200">
@@ -1529,6 +1544,61 @@ export function AnalyzerPage({ draft, onUpdateDraft, onReportGenerated }: Analyz
               <h2 className="font-display text-lg font-semibold text-slate-900 mt-0.5">
                 Projected Cost Receipt
               </h2>
+            </div>
+
+            {/* Interactive Simulator Lever Switches */}
+            <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg space-y-2 text-xs">
+              <div className="font-semibold text-slate-800">Interactive Lever Simulator</div>
+              {(
+                [
+                  { key: 'enableModelReplacement', label: 'Model Replacement' },
+                  { key: 'enableRouting', label: 'Mixed-Model Routing' },
+                  { key: 'enableCaching', label: 'Prompt Prefix Caching' },
+                  { key: 'enableBatch', label: 'Async Batch Processing' },
+                ] as const
+              ).map(({ key, label }) => {
+                const sim = { ...DEFAULT_SIMULATOR_CONTROLS, ...(draft.simulator ?? {}) };
+                const checked = sim[key];
+                return (
+                  <label
+                    key={key}
+                    className="flex items-center justify-between gap-2 cursor-pointer select-none"
+                  >
+                    <span className="text-slate-700">{label}</span>
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      onChange={(e) =>
+                        touchDraft({
+                          ...draft,
+                          simulator: { ...sim, [key]: e.target.checked },
+                        })
+                      }
+                      className="rounded border-slate-300 text-blue-700 focus:ring-blue-700"
+                    />
+                  </label>
+                );
+              })}
+              <label className="flex items-start justify-between gap-2 pt-2 border-t border-slate-200 cursor-pointer select-none">
+                <div>
+                  <div className="text-slate-800 font-medium">
+                    Meterline {ILLUSTRATIVE_COMMITMENT_DISCOUNT_PCT}% Commitment Overlay
+                  </div>
+                  <div className="text-[11px] text-amber-800">{COMMITMENT_DISCOUNT_LABEL}</div>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={Boolean(draft.simulator?.enableCommitmentDiscount)}
+                  onChange={(e) => {
+                    const sim = { ...DEFAULT_SIMULATOR_CONTROLS, ...(draft.simulator ?? {}) };
+                    touchDraft({
+                      ...draft,
+                      simulator: { ...sim, enableCommitmentDiscount: e.target.checked },
+                    });
+                  }}
+                  className="mt-0.5 rounded border-slate-300 text-blue-700 focus:ring-blue-700"
+                />
+              </label>
             </div>
 
             {livePreview && validationState.isValid ? (
@@ -1568,28 +1638,36 @@ export function AnalyzerPage({ draft, onUpdateDraft, onReportGenerated }: Analyz
                       -{formatUsd(livePreview.breakdown.batchSavings)}
                     </span>
                   </div>
-
-                  <div className="flex items-center justify-between text-emerald-700">
-                    <span>Commitment discount</span>
-                    <span className="font-mono tabular-nums">
-                      -{formatUsd(livePreview.breakdown.commitmentSavings)}
-                    </span>
-                  </div>
                 </div>
 
-                <div className="pt-4 border-t border-slate-200 space-y-3">
+                <div className="pt-4 border-t border-slate-200 space-y-2.5">
                   <div className="flex items-baseline justify-between">
-                    <span className="text-sm font-medium text-slate-600">Optimized Monthly</span>
+                    <span className="text-sm font-medium text-slate-600">
+                      Verified Optimized Monthly
+                    </span>
                     <span className="font-mono text-2xl font-bold text-slate-900 tabular-nums">
-                      {formatUsd(livePreview.optimizedMonthly)}
+                      {formatUsd(livePreview.verifiedOptimizedMonthly)}
                     </span>
                   </div>
                   <div className="flex items-baseline justify-between">
-                    <span className="text-xs text-slate-500">Annualized Savings</span>
+                    <span className="text-xs text-slate-500">Verified Annual Savings</span>
                     <span className="font-mono text-sm font-semibold text-emerald-700 tabular-nums">
-                      {formatUsd(livePreview.totalAnnualSavings)}/yr (-{livePreview.savingsPercent}%)
+                      {formatUsd(livePreview.verifiedAnnualSavings)}/yr (-
+                      {livePreview.verifiedSavingsPercent}%)
                     </span>
                   </div>
+
+                  {livePreview.simulator.enableCommitmentDiscount && (
+                    <div className="p-2.5 bg-amber-50 border border-amber-200 rounded-lg text-xs text-amber-900 space-y-1">
+                      <div className="flex items-center justify-between font-semibold">
+                        <span>With {livePreview.commitmentOverlay.pct}% Meterline Overlay</span>
+                        <span className="font-mono tabular-nums">
+                          {formatUsd(livePreview.optimizedMonthly)}/mo
+                        </span>
+                      </div>
+                      <div className="text-[11px]">{COMMITMENT_DISCOUNT_LABEL}</div>
+                    </div>
+                  )}
                 </div>
               </>
             ) : (
@@ -1624,14 +1702,25 @@ export function AnalyzerPage({ draft, onUpdateDraft, onReportGenerated }: Analyz
               </div>
             )}
 
-            <button
-              type="button"
-              disabled={submitting || !validationState.isValid || !analysisConfirmed}
-              onClick={handleGenerateReport}
-              className="w-full py-3 px-4 min-h-[44px] text-sm font-semibold text-white bg-blue-700 hover:bg-blue-800 disabled:opacity-50 rounded-lg transition-colors cursor-pointer"
-            >
-              {submitting ? 'Generating Report...' : 'Confirm & Run Analysis'}
-            </button>
+            <div className="space-y-2.5">
+              <button
+                type="button"
+                disabled={submitting || !validationState.isValid || !analysisConfirmed}
+                onClick={handleGenerateReport}
+                className="w-full py-3 px-4 min-h-[44px] text-sm font-semibold text-white bg-blue-700 hover:bg-blue-800 disabled:opacity-50 rounded-lg transition-colors cursor-pointer"
+              >
+                {submitting ? 'Generating Report...' : 'Confirm & Run Analysis'}
+              </button>
+              {onNavigate && (
+                <button
+                  type="button"
+                  onClick={() => onNavigate('/review')}
+                  className="w-full py-2.5 px-4 min-h-[40px] text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors cursor-pointer"
+                >
+                  Open Dedicated Review Screen (/review)
+                </button>
+              )}
+            </div>
           </div>
         </aside>
       </div>
