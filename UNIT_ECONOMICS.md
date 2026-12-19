@@ -1,32 +1,43 @@
-# RouteReceipt Unit Economics & Operating Cost Model
+# RouteReceipt Unit Economics & Financial Model (`UNIT_ECONOMICS.md`)
 
-All figures below derive directly from RouteReceipt's implemented architecture (`src/server/budget.ts`, `src/server/aiService.ts`, `src/lib/engine.ts`) and published third-party vendor pricing tiers. No projected customer revenue or fabricated ARR is assumed.
+> **Financial Honesty Notice:** Section 1 reflects **actual verified variable unit costs** calculated from RouteReceipt's implemented backend code (`src/server/budget.ts`, `src/server/aiService.ts`, `src/lib/engine.ts`). Sections 2–4 present **`[HYPOTHETICAL ASSUMPTIONS]`** for business planning only—RouteReceipt has **$0 actual revenue and 0 paying customers** prior to launch.
 
 ---
 
-## 1. Per-Request Variable Operating Costs
+## 1. Verified Per-Request Variable Operating Costs (Implemented Architecture)
 
-| Action | Backend Handler | Underlying Service | Est. Token / Unit Usage | Est. Variable Cost per Action |
+| Action | Handler | Underlying Service | Est. Usage per Action | Verified Unit Cost |
 |---|---|---|---|---|
-| Deterministic Analysis & Simulation | `POST /api/analyze` & browser state | Pure TypeScript (`engine.ts`) | `0` LLM tokens | **$0.0000** (CPU milliseconds only) |
-| PDF / CSV / JSON Export | `src/lib/pdfReport.ts` (client-side) | Browser `jspdf` | `0` server calls | **$0.0000** |
-| Natural-Language Workload Intake (Primary) | `POST /api/intake` | OpenAI `gpt-4o-mini` (`$0.15/1M` in, `$0.60/1M` out) | ~1,200 input + ~450 output tokens | **~$0.00045** (`$0.002` reservation floor) |
-| Natural-Language Workload Intake (Fallback) | `POST /api/intake` | Gemini `gemini-helium` (`~$0.10/1M` in, `~$0.40/1M` out est.) | ~1,200 input + ~450 output tokens | **~$0.00030** (`$0.0015` reservation floor) |
-| AI Architecture Rollout Audit | `POST /api/ai-audit` | Gemini `gemini-helium` (`store: false`) | ~1,500 input + ~700 output tokens | **~$0.00043** (`$0.0015` reservation floor) |
-| Report Email Delivery | `POST /api/lead` | Resend HTTP API | 1 transactional email | **$0.00** within Resend Free Tier (`3,000 emails/mo`, `100/day`); `$20/mo` Pro (`50,000 emails`) |
+| **Deterministic Modeling & Simulation** | `POST /api/analyze` & browser UI | Pure TypeScript (`engine.ts`) | `0` LLM tokens | **$0.0000** |
+| **Client PDF / CSV / JSON Export** | `src/lib/pdfReport.ts` | Browser `jspdf` | `0` server API calls | **$0.0000** |
+| **AI Intake (Primary)** | `POST /api/intake` | OpenAI `gpt-4o-mini` (`$0.15/1M` in, `$0.60/1M` out) | ~1,200 in + ~450 out tokens | **~$0.00045** (`$0.002` reservation floor) |
+| **AI Intake (Fallback) / Audit** | `POST /api/intake`, `POST /api/ai-audit` | Gemini `gemini-helium` (`~$0.10/1M` in, `~$0.40/1M` out est.) | ~1,200–1,500 in + ~450–700 out | **~$0.00030–$0.00043** (`$0.0015` floor) |
+| **Saved Report Email Delivery** | `POST /api/lead` | Resend HTTP API | 1 email | **$0.00** within Resend Free Tier (`3,000/mo`); `$0.0004–$0.001` at Pro scale |
 
-## 2. Daily Safeguard Capacity (`$5.00/day` UTC Cap)
+### Built-In Daily Spend Safeguard Capacity (`AI_DAILY_BUDGET_USD=5.00`)
+- At `$5.00/day` (`~$150/month` ceiling), atomic reservations support **2,500–3,333 concurrent floor reservations/day** or **~11,000 actual reconciled AI calls/day** at `~$0.00045/call`.
+- When exhausted (`429 AI_BUDGET_EXHAUSTED`), manual modeling, simulation, reports, and PDF exports keep working at `$0.00` AI cost.
 
-RouteReceipt enforces `AI_DAILY_BUDGET_USD=5.00` (`src/server/budget.ts`) before any OpenAI or Gemini call executes:
+---
 
-- **Worst-Case Concurrency Floor (at minimum reservation estimates):**
-  - OpenAI intake (`$0.002` reservation floor): up to **2,500 concurrent/unreconciled reservations/day**.
-  - Gemini intake/audit (`$0.0015` reservation floor): up to **3,333 reservations/day**.
-- **After Usage Reconciliation (`reconcileAiBudgetAfterCall`):**
-  - At `~$0.00045` actual average cost per AI call, **$5.00/day supports ~11,000 actual AI intake/audit requests/day** before returning `429 AI_BUDGET_EXHAUSTED`.
-- **Degraded Mode Continuity:** Even if daily AI budget hits `$5.00` or upstream keys fail, 100% of manual workload entry, deterministic cost modeling, recommendations, interactive simulation, saved reports, public links, and PDF downloads remain fully functional at **$0.00** marginal AI cost.
+## 2. Revenue & Pricing Model Assumptions (`[HYPOTHETICAL — NOT ACTUAL PERFORMANCE]`)
+- **Free Self-Serve Tier (`$0/mo`):** Full manual analyzer, deterministic simulator, public/private receipts, and PDF/CSV/JSON exports (`~$0` COGS per user).
+- **Proposed Pro / Team Plan (`$49/mo` illustrative assumption):** Team report history, saved workload snapshots, and higher AI intake quota.
+- **Proposed FinOps Implementation Audit / Advisory (`$1,500–$3,000` one-time illustrative assumption):** Hands-on migration support for high-spend engineering teams captured via `/api/lead`.
 
-## 3. Infrastructure Fixed Cost Baseline (Early Production)
-- **Compute Hosting (Vercel):** Free Hobby / `$20/mo` Pro per seat for static `dist/` + serverless `/api/index.ts`.
-- **Database (Supabase PostgreSQL):** Free tier (`500 MB` DB, unlimited API requests) or `$25/mo` Pro as saved `reports`/`leads` grow.
-- **Hard Spend Protection:** Application-level `$5.00/day` (`~$150/month` max AI spend) + external OpenAI Organization & Google Cloud billing hard caps keep worst-case unmonitored AI burn strictly bounded.
+## 3. Customer Acquisition Cost (CAC), Margin & LTV Assumptions (`[HYPOTHETICAL]`)
+- **Target Distribution Mix (`[HYPOTHETICAL]`):** Organic developer content + shareable `?public=1` receipts (`$0` direct ad spend -> illustrative blended CAC of `$30–$120` factoring founder content/support time for self-serve Pro, or `$250–$600` for advisory leads).
+- **Estimated Gross / Contribution Margin per `$49/mo` Pro Account (`[HYPOTHETICAL]`):**
+  - Allocated variable AI + email + DB share per active team: `< $1.50/mo`
+  - **Illustrative Gross Margin:** `> 95%` before fixed hosting (`Vercel Pro $20/mo` + `Supabase Pro $25/mo` = `$45/mo` baseline infrastructure).
+- **Conversion & Lifetime Assumptions (`[HYPOTHETICAL]`):**
+  - Illustrative free-to-Pro conversion: `2%–4%` of active saved-report organizations.
+  - Illustrative average retention: `10–14` months (`$490–$686` illustrative LTV vs. `$30–$120` organic CAC = `~4x–15x` theoretical LTV:CAC if targets materialize).
+
+## 4. Hypothetical Financial Scenarios (12-Month Illustrative Sensitivity)
+
+| Scenario (`[HYPOTHETICAL]`) | Monthly Active Audits | Paid Pro Teams (`$49/mo`) | Monthly Advisory Engagements (`$2,000`) | Gross Monthly Revenue | Fixed + Max AI Cap Infra (`~$45 + <=$150 AI cap`) |
+|---|---|---|---|---|---|
+| **Conservative** | `150` | `5` (`$245`) | `0` | **$245 / mo** | `~$65–$195 / mo` |
+| **Base Target** | `600` | `20` (`$980`) | `1` (`$2,000`) | **$2,980 / mo** | `~$95–$195 / mo` |
+| **Upside Target** | `2,000` | `65` (`$3,185`) | `2` (`$4,000`) | **$7,185 / mo** | `~$150–$245 / mo` |

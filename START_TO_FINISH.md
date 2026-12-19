@@ -9,7 +9,7 @@ This guide documents the complete 13-step RouteReceipt user and system workflow 
 - **Action:** Click **Start Cost Analysis** (navigates to `/analyze`) or load a preset portfolio directly into the analyzer draft.
 
 ## Step 2 — Model Catalog & Pricing Verification (`/models` & `GET /api/models`)
-- **Verification:** Users and auditors inspect all 26 entries across 6 providers (`OpenAI`, `Anthropic`, `Google`, `Mistral`, `DeepSeek`, `Together AI`), including `officialSourceUrl`, `lastVerified`, `verificationStatus`, and context-window/time-of-day exceptions.
+- **Verification:** Users and auditors inspect all 31 entries across 6 providers (`OpenAI`, `Anthropic`, `Google`, `Mistral`, `DeepSeek`, `Together AI`), including `officialSourceUrl`, `lastVerified`, `verificationStatus`, and context-window/time-of-day exceptions.
 - **Safety Gate:** Retired, unavailable, and unverified models are flagged and excluded as recommended targets.
 
 ## Step 3 — Natural-Language AI Intake or Manual Workload Entry (`/analyze` & `POST /api/intake`)
