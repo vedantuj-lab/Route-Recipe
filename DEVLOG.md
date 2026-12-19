@@ -55,7 +55,7 @@
 ---
 
 ## 4. Completed Work vs. Planned / External Work
-- **Completed & Verified Locally:** Deterministic math engine, 26-model catalog, frontend SPA views, PDF/CSV/JSON export, Zod validation, Express security middleware & rate limiting, `$5/day` budget locking, local JSON persistence, code-split build, and 24 automated unit/security/controlled-E2E tests.
+- **Completed & Verified Locally:** Deterministic math engine, 31-model catalog, frontend SPA views, PDF/CSV/JSON export, Zod validation, Express security middleware & rate limiting, `$5/day` budget locking, local JSON persistence, code-split build, and 24 automated unit/security/controlled-E2E tests.
 - **Pending External Credentials / Actions:**
   - Live Supabase PostgreSQL execution (`SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`).
   - Live OpenAI & Resend verification (`OPENAI_API_KEY`, `RESEND_API_KEY`, `RESEND_FROM_EMAIL`, `APP_URL`).

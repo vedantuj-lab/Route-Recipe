@@ -82,7 +82,7 @@ POST /api/intake (15..4000 chars, no API keys)
 - **Dev Fallback:** When `SUPABASE_URL` or `SUPABASE_SERVICE_ROLE_KEY` is unset, `src/server/db.ts` persists atomically to `.data/routereceipt.json` under an in-process mutex (`withStoreLock`).
 
 ## 7. Resend Email Integration (`src/server/emailService.ts`)
-- Sends saved `/report/<id>?public=1` links and executive savings summary via `https://api.resend.com/emails` (`15s` timeout).
+- Sends saved `/report/<id>?public=1` links and executive savings summary via `https://api.resend.com/emails` (`10s` timeout).
 - Enforces `409 CONFLICT` duplicate protection (`dbFindDuplicateLead`), allows email-optional rollout inquiries (`201` with `deliveryStatus: 'skipped_no_email'`), returns `503 MISSING_CREDENTIALS` when `RESEND_API_KEY` is unset, and logs explicit `'failed'` status (`502`) on upstream rejections.
 
 ## 8. Security Controls & Deployment Architecture

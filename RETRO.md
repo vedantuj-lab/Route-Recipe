@@ -10,14 +10,14 @@
 - **Import-time `NODE_ENV` caching in `server.ts`:** Reading `process.env.NODE_ENV` at module load caused compiled `dist/` end-to-end tests (`tests/e2eJourney.test.ts`) to return `404` on `/` when `NODE_ENV` changed inside test hooks. Fixed by moving `NODE_ENV` inspection inside `createApp({ enableVite, serveDist })`.
 - **Fetch `204 No Content` body bug in `tests/e2eJourney.test.ts`:** `new Response('', { status: 204 })` threw Undici `TypeError: Response constructor: Invalid response status code 204`; fixed by passing `null`.
 
-### First-Person Reflection (`[AWAITING DEVELOPER CONFIRMATION — ~208 Words]`)
-> The hardest technical challenge I encountered during RouteReceipt development involved production build verification and end-to-end API testing. While the application ran smoothly in the development environment on Vite middleware, unexpected failures surfaced when testing the compiled production `dist/` build inside our automated test suite.
+### First-Person Reflection (`Confirmed by Developer — 157 Words`)
+> The most challenging technical issues during RouteReceipt development appeared during production build verification and automated testing.
 >
-> One root cause was inside `server.ts`, where `process.env.NODE_ENV` was originally evaluated too early at module import time. Because the test suite switched `NODE_ENV` dynamically after importing server modules, Express bypassed serving the compiled `dist/` assets and returned `404` on root page requests. Moving environment evaluation inside `createApp()` and exposing explicit `enableVite` and `serveDist` flags fixed this startup initialization bug.
+> Two issues stood out. The first involved the server environment configuration, where `NODE_ENV` was evaluated too early during module loading. This caused the compiled production build tests to fail when the environment changed dynamically. The second involved an HTTP 204 response in the test suite, where an empty string was incorrectly passed as the response body instead of `null`.
 >
-> Around the same time, automated integration tests hit a strict Fetch specification failure when mocking HTTP `204` responses: passing an empty string body `new Response('', { status: 204 })` threw an Undici `TypeError`, whereas `204 No Content` strictly requires `null` (`new Response(null, { status: 204 })`).
+> These issues were identified through automated test failures and examination of the relevant server and test code. The fixes involved moving environment evaluation into the application initialization function (`createApp`) and correcting the mocked 204 response.
 >
-> Together, these bugs showed me that passing development-mode checks never guarantees compiled production builds behave identically. My biggest takeaway was learning to investigate failures systematically—isolating runtime ordering and protocol rules to fix underlying causes rather than patching symptoms—while maintaining automated tests that verify the real compiled `dist/` artifact continuously.
+> The biggest lesson I took away was that an application working in development does not guarantee that it will behave correctly in production. I learned the importance of testing compiled builds, understanding error messages, and verifying fixes through automated tests rather than relying only on the development preview.
 
 ---
 
@@ -28,18 +28,16 @@
 - **Sequential Single-Pass Attribution (`src/lib/engine.ts`):** Replaced independent lever discounts with sequential calculation so savings never double-count.
 - **Route & PDF Code-Splitting (`src/App.tsx`, `src/components/ReportPage.tsx`):** Moved secondary routes (`React.lazy`) and `jspdf` (`398 KB`) to lazy loading, shrinking initial JS from `~1.3 MB` to `543 KB`.
 
-### `[DEVELOPER INPUT REQUIRED]` — Guiding Questions & 150–400 Word First-Person Draft Scaffold
-**Guiding questions to answer in your own words:**
-- *Which architectural or product decision did you rethink midway (stack adaptation, single-pass math pipeline, lazy bundle splitting, or local JSON fallback alongside Supabase)?*
-- *What trade-offs did you weigh before changing course?*
-- *Looking at the working app today, was that pivot the right call?*
-
-**Editable First-Person Draft (`[REPLACE BRACKETS WITH YOUR OWN EXPERIENCE — TARGET 150–400 WORDS]`):**
-> One major decision I changed during RouteReceipt's development involved `[choose the change you experienced most strongly—e.g., deferring heavy client bundles via React.lazy and dynamic jspdf imports, enforcing single-pass sequential cost attribution in src/lib/engine.ts, or preserving the Express + Vite 8 architecture with a Vercel /api/index.ts adapter]`.
+### First-Person Reflection (`Confirmed by Developer — 163 Words`)
+> One important decision I changed during RouteReceipt development was how the platform calculates and attributes potential LLM cost savings.
 >
-> Early on, `[explain why the original approach seemed simpler—for example, importing all pages and PDF exports eagerly or treating optimization levers independently]`. However, as the codebase matured, `[describe the concrete trigger: ~1.3 MB initial bundle weight, risk of overstating savings above 100%, or avoiding risky framework rewrites]`.
+> Initially, the optimization process needed to account for several strategies, including model replacement, intelligent routing, prompt caching, and batch processing. Treating these optimizations as independent calculations could lead to overlapping savings being counted more than once.
 >
-> Changing course required refactoring `[name the files/modules you adjusted, such as src/App.tsx, src/components/ReportPage.tsx, or src/lib/engine.ts]`, which added short-term complexity around suspense states and sequential pipeline reconciliation. `[Reflect in 2–3 sentences on why this change improved reliability, load speed (`543 KB` entry JS), or mathematical trustworthiness for users, and what you would standardize earlier in future builds.]`
+> I moved towards a sequential, single-pass calculation approach in the core cost engine. Instead of calculating every optimization against the original cost independently, the engine applies them in sequence: replacement, routing, caching, and finally batching. This ensures that each optimization works on the remaining cost rather than repeatedly claiming savings from the same expenditure.
+>
+> The result was a more consistent and reliable calculation process. It also reinforced an important engineering principle behind RouteReceipt: financial calculations should be deterministic and handled by application code rather than left to an AI model.
+>
+> This decision helped make the platform's recommendations more trustworthy because users need realistic savings estimates, not inflated numbers.
 
 ---
 
@@ -50,18 +48,14 @@
 - Paired with deterministic post-validation (`normalizeParsedPayload` + `postValidateIntakeExtraction`) and credential pattern blocking (`IntakeRequestSchema`).
 - *(Note: No `.git` history exists in the container to inspect earlier prompt drafts.)*
 
-### `[DEVELOPER INPUT REQUIRED]` — Guiding Questions & 150–400 Word First-Person Draft Scaffold
-**Guiding questions to answer in your own words:**
-- *What problems did you notice when testing plain-English workload descriptions against the intake extractor (e.g., guessed request counts, invalid model IDs, ambiguous `"Claude"`/`"GPT"` phrasing)?*
-- *Why did you move strict missing-field verification into TypeScript (`postValidateIntakeExtraction`) alongside the system prompt?*
-- *How did keeping financial math out of the prompt affect reliability?*
-
-**Editable First-Person Draft (`[REPLACE BRACKETS WITH YOUR OWN EXPERIENCE — TARGET 150–400 WORDS]`):**
-> When designing RouteReceipt's natural-language intake (`POST /api/intake`), my goal was ensuring an LLM only extracts structured workload fields rather than inventing numbers or running cost math. `[Describe what happened during early prompt trials—e.g., if a user wrote "We run customer support on Claude" without token counts or exact SKU IDs, language models naturally tend to fill blanks with plausible guesses.]`
+### First-Person Reflection (`Confirmed by Developer — 228 Words`)
+> While designing RouteReceipt's natural-language workload intake, I structured the prompt around strict schema grounding rather than open-ended text generation. In `src/server/aiService.ts`, AI is isolated exclusively to plain-English extraction through `POST /api/intake` and optional implementation briefs through `POST /api/ai-audit`, keeping all financial calculations completely separate inside deterministic TypeScript code.
 >
-> To stop silent hallucination, I tightened `buildIntakeSystemPrompt()` in `src/server/aiService.ts` with three explicit rules: return `null` whenever request volumes or token averages are unstated, keep `currentModelId` as `null` when only a provider family is named, and dynamically inject exact valid catalog IDs and category enums directly into the system instruction.
+> To anchor extraction to real supported endpoints, `buildIntakeSystemPrompt()` dynamically injects all 31 catalog model IDs alongside the exact valid enums: 11 workload categories, 3 quality requirements, 6 constraints, and 4 latency tiers. It also enforces three anti-hallucination rules: return `null` whenever request counts, token averages, or percentages are missing; leave `currentModelId` as `null` when a user only names a provider family such as Claude, OpenAI, or Gemini; and surface every gap through `missingFields` and `clarificationQuestions`. Preventing fabricated usage estimates or wrong SKU assumptions is critical because even small errors in monthly volume or model pricing would distort downstream savings projections.
 >
-> Relying on prompt instructions alone still felt fragile, so I added a deterministic verification layer—`normalizeParsedPayload()` followed by `postValidateIntakeExtraction()` and Zod schema checks (`IntakeExtractionResultSchema`). `[Explain in 2–3 sentences how that combination guarantees every missing field triggers review questions on /review without ever reaching /api/analyze unvalidated, and what edge cases you tested personally.]`
+> Because prompt instructions alone cannot guarantee strict compliance from language models, I paired the prompt with multi-layer server validation. `IntakeRequestSchema` in `src/lib/schemas.ts` blocks descriptions containing credential patterns before any AI call runs. Downstream, `normalizeParsedPayload()`, `IntakeExtractionResultSchema` (Zod), and `postValidateIntakeExtraction()` nullify unrecognized model IDs, sanitize malformed fields, and deterministically audit required parameters so incomplete extractions always prompt user review.
+>
+> Building this pipeline reinforced that reliable AI features depend on narrow task boundaries, strict contract validation, and deterministic code for all financial logic.
 
 ---
 
@@ -71,18 +65,16 @@
 - Workspace authored within Google AI Studio Build (`Gemini` coding assistant) alongside local Node/TypeScript tooling (`tsc --noEmit --noUnusedLocals --noUnusedParameters`, Vite 8, Node `tsx --test`, `bun audit`).
 - Runtime application AI integrations use OpenAI `gpt-4o-mini` and `@google/genai` (`gemini-helium`, `store: false`).
 
-### `[DEVELOPER INPUT REQUIRED]` — Guiding Questions & 150–400 Word First-Person Draft Scaffold
-**Guiding questions to answer in your own words:**
-- *Which AI coding assistants or IDE tools did you use day to day?*
-- *Where did AI tools save significant time (e.g., Zod schemas, Express middleware, test suites, UI components), and where did they fall short or require manual correction (e.g., pricing accuracy, retired models, avoiding fabricated data)?*
-- *How did you verify AI-generated code before trusting it?*
-
-**Editable First-Person Draft (`[REPLACE BRACKETS WITH YOUR OWN EXPERIENCE — TARGET 150–400 WORDS]`):**
-> Throughout building RouteReceipt, I used `[name the AI tools you personally used, such as Google AI Studio Build / Gemini coding assistant, ChatGPT, Claude, or Cursor/Copilot]` alongside standard compiler checks (`tsc --noEmit --noUnusedLocals --noUnusedParameters`) and Node test suites (`npm test`).
+### First-Person Reflection (`Confirmed by Developer — 229 Words`)
+> During RouteReceipt development, I worked inside Google AI Studio Build alongside local TypeScript and Node.js tooling. It is important to distinguish the coding workflow from the AI models integrated inside the running product: while the live backend uses OpenAI `gpt-4o-mini` for primary structured intake and `@google/genai` `gemini-helium` for intake fallback and optional architecture audits, development itself took place in Google AI Studio Build supported by deterministic local verification tools.
 >
-> AI tools contributed most significantly on `[list concrete areas—for example, scaffolding the React 19 UI components, structuring Zod validation schemas in src/lib/schemas.ts, writing Supabase SQL/RPC policies, and expanding the 24 unit, security, and E2E tests]`. Generating consistent boilerplate across API routes and error handling accelerated delivery substantially.
+> Google AI Studio Build helped accelerate building the full React 19, Vite 8, Express, and TypeScript codebase, covering frontend pages, Zod validation schemas, server endpoints, database hardening schemas, documentation, and automated test scaffolding.
 >
-> At the same time, AI assistance required strict human engineering oversight. `[Describe where manual auditing mattered—for example, verifying all 31 model prices and retired dates against official provider documentation, catching unverified Together AI SKU fluctuations, and insisting that no mock metrics, fake customer interviews, or unverified test claims slip into documentation.]` Treating AI output as a draft that must pass strict TypeScript linting and deterministic invariant tests proved essential.
+> Even with strong coding assistance, human engineering review remained essential for correctness and safety. Careful manual oversight was required to keep financial calculations strictly deterministic, enforce sequential single-pass savings attribution, validate catalog pricing rules and retired model exclusions, protect server boundaries and public report sanitization, and maintain clean architectural separation between browser components and backend secrets.
+>
+> To avoid trusting generated code blindly, every change was verified through deterministic checks: the TypeScript compiler (`tsc`) via `npm run lint`, production bundling with Vite 8 (`npm run build`), dependency scanning with `bun audit`, and 24 automated tests run via `tsx --test` across `tests/engine.test.ts`, `tests/reportingSecurity.test.ts`, and `tests/e2eJourney.test.ts`.
+>
+> Working this way reinforced that AI coding tools are most effective when paired with strict type checking, clear architectural boundaries, and automated verification gates.
 
 ---
 
@@ -92,15 +84,11 @@
 - **Verified Strengths:** Pure TypeScript zero-double-counting engine (`15/15` unit tests), `31`-model verified catalog with explicit retirement/unverified blocking, `24/24` automated tests, `0` lint/TS errors, `0` leaked secrets in `dist/`, atomic `$5/day` UTC budget cap, public `?public=1` sanitization, and code-split `543 KB` entry JS.
 - **Verified Weaknesses / Unfinished External Steps:** Pending external Supabase/OpenAI/Resend credentials, pending public GitHub push and Vercel deploy, no headless Lighthouse run in container, no user login/RBAC yet, and customer interviews (`CUSTOMER_CONVERSATIONS.md`) still pending.
 
-### `[DEVELOPER INPUT REQUIRED]` — Guiding Questions & 150–400 Word First-Person Draft Scaffold
-**Guiding questions to answer in your own words:**
-- *What engineering or product aspect of RouteReceipt are you most proud of?*
-- *What is the clearest weakness or gap right now (e.g., lack of real customer discovery calls prior to launch, unprovisioned live credentials/Lighthouse metrics, or single-tenant report sharing without full RBAC)?*
-- *What would you prioritize first in version 2?*
-
-**Editable First-Person Draft (`[REPLACE BRACKETS WITH YOUR OWN EXPERIENCE — TARGET 150–400 WORDS]`):**
-> Looking candidly at RouteReceipt, the strongest aspect is the separation between deterministic financial calculation (`src/lib/engine.ts`) and optional AI assistance (`src/server/aiService.ts`). Every dollar savings projection runs sequentially without double-counting, cites verified provider pricing dates (`2026-12-18`), excludes retired or unverified models, and stays backed by 24 automated tests, strict TypeScript checks, atomic `$5/day` budget guards, and sanitized public sharing links.
+### First-Person Reflection (`Confirmed by Developer — 248 Words`)
+> RouteReceipt's strongest engineering achievement is keeping its core financial logic strictly deterministic and verifiable, which is essential because FinOps recommendations only earn trust when every dollar figure is reproducible. Instead of relying on an LLM for arithmetic, `src/lib/engine.ts` executes a single-pass pipeline backed by 15/15 unit tests and a 31-model catalog covering legacy baselines plus 16 verified, available targets. Repository-wide, 24/24 automated tests pass with zero TypeScript or lint errors, zero `bun audit` vulnerabilities across 282 packages, zero secrets in `dist/`, a ~543 KB code-split entry bundle, an atomic $5/day AI budget guard, and sanitized `?public=1` receipts.
 >
-> The weakest aspect at this stage is external validation and production operational maturity. `[Be honest about your biggest gaps—for instance, completing real customer interviews early enough to shape priorities, setting up live Supabase/OpenAI/Resend/Vercel infrastructure ahead of final submission, and running real browser Lighthouse audits.]` Architecturally, RouteReceipt also lacks multi-tenant user authentication/RBAC and distributed Redis rate limiting for multi-region serverless scaling.
+> The biggest current weaknesses involve external validation and operational readiness rather than local code quality. Supabase PostgreSQL, OpenAI credentials, Resend domain delivery, and Vercel deployment are configured in code but still need live provisioning, leaving hosted persistence and inbox delivery unproven in production. Real customer discovery interviews, Playwright/Cypress browser tests, and Lighthouse performance audits also remain pending, so real-world demand and rendered UX speed are not yet validated. Additionally, the single-tenant design lacks authentication, RBAC, and distributed Redis/WAF rate limiting needed for multi-region scaling.
 >
-> `[Close in 2–3 sentences explaining how finishing customer interviews, deploying publicly on Vercel with real credentials, and adding automated golden-dataset eval hooks would turn this foundation into a daily production FinOps tool.]`
+> After the hackathon, I will prioritize four steps: configuring live services and deploying publicly, running genuine customer discovery interviews to validate the problem, executing browser-based tests and Lighthouse audits, and adding authentication, RBAC, and scalable rate limiting before supporting multiple organizations.
+>
+> Ultimately, RouteReceipt showed me that passing engineering tests proves local software correctness, whereas production readiness requires verified live infrastructure, measured browser performance, and real customer proof.
