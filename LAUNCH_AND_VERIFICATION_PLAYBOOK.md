@@ -6,7 +6,7 @@ This playbook covers the remaining human and external steps (**Phases 3–7**) r
 
 ## Phase 3 — Public GitHub Repository Publication
 
-Before pushing, confirm `npm run lint`, `npm run build`, and `npm test` (`24/24`) pass, `.env` and `.data/` are ignored by `.gitignore`, and all 14 required `.md` files exist directly in the root directory.
+Before pushing, confirm `bun run lint`, `bun run build`, and `bun run test` (`24/24`) pass, `.env` and `.data/` are ignored by `.gitignore`, and all required `.md` files exist directly in the root directory.
 
 ### Exact Non-Destructive Commands (Run Locally in Repo Root)
 ```bash
@@ -49,7 +49,7 @@ Inspecting `server.ts`, `src/server/db.ts`, `src/server/aiService.ts`, `src/serv
 2. **OpenAI & Resend:** Create API keys in respective dashboards; configure OpenAI organization monthly hard limit; verify sender domain in Resend.
 3. **Vercel:**
    - Open Vercel Dashboard -> **Add New Project** -> import your public GitHub repository.
-   - Framework Preset: **Vite** (note: `vercel.json` overrides `buildCommand: "npm run build"`, `outputDirectory: "dist"`, and routes `/api/*` -> `api/index.ts`).
+   - Framework Preset: **Vite** (note: `vercel.json` overrides `installCommand: "bun install --frozen-lockfile"`, `buildCommand: "bun run build"`, `outputDirectory: "dist"`, and routes `/api/*` -> `api/index.ts`).
    - Add all server-side Environment Variables above under **Project Settings -> Environment Variables** (Production & Preview).
    - Click **Deploy**, inspect build logs cleanly, and resolve any missing env or dependency errors before testing.
 

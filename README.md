@@ -385,8 +385,8 @@ All environment variables are read **strictly server-side** (see [`.env.example`
 
 ### Prerequisites
 
-- Node.js `22+` and `npm`
-- Optional `bun` (for `bun audit`)
+- [Bun](https://bun.sh/) (`1.2+`, repository package manager using `bun.lock`)
+- Node.js `22+` (used by `tsx --test` and production runtime)
 
 ### Installation & Run
 
@@ -395,32 +395,33 @@ All environment variables are read **strictly server-side** (see [`.env.example`
 git clone https://github.com/vedantuj-lab/Route-Recipe.git
 cd Route-Recipe
 
-# 2. Install dependencies
-npm install
+# 2. Install dependencies strictly from bun.lock
+bun install --frozen-lockfile
 
 # 3. Copy server environment template (optional—app runs locally via .data/routereceipt.json without external keys)
 cp .env.example .env
 
 # 4. Start full-stack Express + Vite dev server on http://localhost:3000
-npm run dev
+bun run dev
 ```
 
 ### Verification & Production Commands
 
 ```bash
-# Strict TypeScript check + unused locals/parameters lint gate
-npm run lint
+# TypeScript check + strict unused locals/parameters lint gate
+bunx tsc --noEmit
+bun run lint
 
 # Build production Vite client bundle into dist/
-npm run build
+bun run build
 
 # Run all 24 automated unit, security, concurrency & E2E tests
-npm test
+bun run test
 
 # Serve compiled production dist/ + REST API on port 3000
-npm run start
+bun run start
 
-# Audit npm dependency tree
+# Audit dependency tree
 bun audit
 ```
 
@@ -428,7 +429,7 @@ bun audit
 
 ## 16. Testing Strategy & Verification Summary
 
-All automated tests execute via Node's native test runner (`npm test` -> `tsx --test tests/engine.test.ts tests/reportingSecurity.test.ts tests/e2eJourney.test.ts`).
+All automated tests execute via Node's native test runner (`bun run test` -> `tsx --test tests/engine.test.ts tests/reportingSecurity.test.ts tests/e2eJourney.test.ts`).
 
 **Verified Results:** **`24 / 24 PASS across 3 suites`** (`0` failed, `0` skipped), **`0` TypeScript/lint errors**, **`0` `bun audit` vulnerabilities across `282` packages**.
 
@@ -450,7 +451,7 @@ All automated tests execute via Node's native test runner (`npm test` -> `tsx --
 
 ## 17. Bundle, Secret & Security Audit
 
-Observed from `npm run build` (`vite v8.4.4`) and post-build `dist/` inspection:
+Observed from `bun run build` (`vite v8.4.4`) and post-build `dist/` inspection:
 
 - **Entry JS Bundle (`dist/assets/index-*.js`):** **`543 KiB`** (`555.64 kB` SI · `159.10 kB` gzip) — `OverviewPage` loads eagerly; secondary routes load lazily.
 - **On-Demand PDF Chunk (`dist/assets/pdfReport-*.js`):** **`398 KiB`** (`407.48 kB` SI · `132.51 kB` gzip) — loaded only when clicking **Download PDF**.
@@ -510,10 +511,10 @@ See [`RETRO.md`](./RETRO.md) for all 5 complete developer retrospective answers.
 
 Full launch checklists and demo recording plans live in [`LAUNCH_AND_VERIFICATION_PLAYBOOK.md`](./LAUNCH_AND_VERIFICATION_PLAYBOOK.md):
 
-1. **Push Cleanly to GitHub:** Verify `npm run lint`, `npm run build`, and `npm test` pass; confirm `.env` and `.data/` do not appear in `git status`; push to [`https://github.com/vedantuj-lab/Route-Recipe`](https://github.com/vedantuj-lab/Route-Recipe).
+1. **Push Cleanly to GitHub:** Verify `bun run lint`, `bun run build`, and `bun run test` pass; confirm `.env` and `.data/` do not appear in `git status`; push to [`https://github.com/vedantuj-lab/Route-Recipe`](https://github.com/vedantuj-lab/Route-Recipe).
 2. **Provision Supabase:** Create a project, run [`supabase/schema.sql`](./supabase/schema.sql) in the SQL Editor, and verify all `4` tables and RLS isolation (`anon`/`authenticated` revoked).
 3. **Deploy to Vercel:**
-   - Import the GitHub repository in Vercel (Preset: **Vite**; [`vercel.json`](./vercel.json) runs `npm run build`, outputs `dist/`, and rewrites `/api/*` -> `/api/index`).
+   - Import the GitHub repository in Vercel (Preset: **Vite**; [`vercel.json`](./vercel.json) runs `bun install --frozen-lockfile` and `bun run build`, outputs `dist/`, and rewrites `/api/*` -> `/api/index`).
    - Add server-side environment variables (`SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY`, `AI_DAILY_BUDGET_USD`, `RESEND_API_KEY`, `RESEND_FROM_EMAIL`, `APP_URL`) in **Project Settings -> Environment Variables**.
    - Deploy and run incognito end-to-end verification + `npx lighthouse <PRODUCTION_URL>`.
 
@@ -521,7 +522,7 @@ Full launch checklists and demo recording plans live in [`LAUNCH_AND_VERIFICATIO
 
 ## 23. CI/CD Workflow & Repository Hygiene
 
-- **GitHub Actions ([`.github/workflows/ci.yml`](./.github/workflows/ci.yml)):** Triggers on push and pull requests targeting `main` / `master` using Node `22`, running `npm ci`, `npx tsc --noEmit`, `npm run lint`, `npm run build`, and `npm test`.
+- **GitHub Actions ([`.github/workflows/ci.yml`](./.github/workflows/ci.yml)):** Triggers on push and pull requests targeting `main` / `master`. Configures Node.js `22` (`actions/setup-node@v4`), installs Bun (`oven-sh/setup-bun@v2`), caches `~/.bun/install/cache` keyed on `**/bun.lock` (`actions/cache@v4`), installs strictly via `bun install --frozen-lockfile`, and runs `bunx tsc --noEmit`, `bun run lint`, `bun run build`, and `bun run test`.
 - **Git Hygiene ([`.gitignore`](./.gitignore)):** Explicitly excludes `node_modules/`, `build/`, `dist/`, `coverage/`, `.DS_Store`, `*.log`, `.env*` (preserving `!.env.example`), `.data/`, `.vercel/`, and `*.tsbuildinfo`.
 
 ---
@@ -550,7 +551,7 @@ Full launch checklists and demo recording plans live in [`LAUNCH_AND_VERIFICATIO
 
 1. Fork or branch from `main`, keep financial calculations strictly deterministic inside `src/lib/engine.ts`, and never store API keys in browser code (`VITE_*`).
 2. Update [`PRICING_SOURCES.md`](./PRICING_SOURCES.md) and [`src/lib/models.ts`](./src/lib/models.ts) verification dates whenever adding or editing model prices.
-3. Ensure `npm run lint`, `npm run build`, and `npm test` (`24/24`) pass with zero warnings before opening a pull request.
+3. Ensure `bun run lint`, `bun run build`, and `bun run test` (`24/24`) pass with zero warnings before opening a pull request.
 
 ### Official Pricing Sources & Acknowledgments
 
@@ -574,9 +575,10 @@ Model pricing, context tiers, prompt caching write/storage premiums, batch disco
 
 | Deliverable | Status | Notes |
 |---|---|---|
-| **GitHub Repository URL** | **Defined (Push Pending Locally)** | `https://github.com/vedantuj-lab/Route-Recipe` (local `.git` push pending user execution) |
-| **Engineering Verification** | **PASS (`24/24`)** | `npm run lint` (0 errors), `npm run build` (`dist/` built), `npm test` (`24/24`), `bun audit` (`0` vulnerabilities) |
-| **Live Vercel Deployment URL** | **`PENDING`** | Config ready (`vercel.json`, `api/index.ts`); awaiting GitHub push + Vercel secret provisioning |
+| **GitHub Repository URL** | **Public** | [`https://github.com/vedantuj-lab/Route-Recipe`](https://github.com/vedantuj-lab/Route-Recipe) |
+| **GitHub Actions CI** | **PASS (Verified)** | `RouteReceipt CI` Run `#50602290651` on commit `da137836` (`bun install --frozen-lockfile`, lint, build, `24/24` tests) |
+| **Engineering Verification** | **PASS (`24/24`)** | `bun run lint` (0 errors), `bun run build` (`dist/` built), `bun run test` (`24/24`), `bun audit` (`0` vulnerabilities) |
+| **Live Vercel Deployment URL** | **`PENDING`** | Config updated for Bun (`vercel.json`, `api/index.ts`); awaiting Supabase/API provisioning & Vercel deploy |
 | **Customer Validation** | **`PENDING`** | Protocol finalized in [`CUSTOMER_CONVERSATIONS.md`](./CUSTOMER_CONVERSATIONS.md); 0 interviews completed |
 | **Screenshots (10 Captures)** | **`PENDING`** | Shot list defined in [`LAUNCH_AND_VERIFICATION_PLAYBOOK.md`](./LAUNCH_AND_VERIFICATION_PLAYBOOK.md) |
 | **Demo Video (2–3 Minutes)** | **`PENDING`** | Timestamped narration script ready in [`LAUNCH_AND_VERIFICATION_PLAYBOOK.md`](./LAUNCH_AND_VERIFICATION_PLAYBOOK.md) |
